@@ -162,14 +162,14 @@ export function WhatsappAutoReplyCard({
               severity="info"
               action={
                 <LoadingButton
-                  size="small"
+                  sx={{width: 180}}
                   color="info"
                   variant="soft"
                   loading={enablingWebhook}
                   onClick={onEnableInboundWebhook}
                 >
                   {t('whatsappAttendance.autoReply.enableWebhookBtn', {
-                    defaultValue: 'Ativar webhook automático',
+                    defaultValue: 'Ativar webhook',
                   })}
                 </LoadingButton>
               }

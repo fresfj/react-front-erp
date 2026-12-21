@@ -327,7 +327,7 @@ export function saveEnterpriseWhatsappSettingsCf(
     autoReply?: WhatsappAutoReplyConfig;
     aiAssistant?: WhatsappAiAssistantConfig;
   }
-): Promise<{ saved: boolean }> {
+): Promise<{ saved: boolean; n8nSynced?: boolean; n8nSyncWarning?: string | null }> {
   return call<
     {
       enterpriseId: string;
@@ -340,7 +340,7 @@ export function saveEnterpriseWhatsappSettingsCf(
         aiAssistant?: WhatsappAiAssistantConfig;
       };
     },
-    { saved: boolean }
+    { saved: boolean; n8nSynced?: boolean; n8nSyncWarning?: string | null }
   >('saveEnterpriseWhatsappSettings', { enterpriseId, settings });
 }
 
@@ -455,6 +455,8 @@ export type AiPlatformStatus = {
   apiKeyConfigured: boolean;
   inboundWebhookUrl: string;
   storefrontBaseUrl: string;
+  n8nSyncWebhookUrl: string;
+  n8nSyncSecretConfigured: boolean;
 };
 
 export function getAiPlatformStatusCf(): Promise<AiPlatformStatus> {
@@ -467,6 +469,8 @@ export function updateAiPlatformConfigCf(input: {
   apiKey?: string;
   inboundWebhookUrl?: string;
   storefrontBaseUrl?: string;
+  n8nSyncWebhookUrl?: string;
+  n8nSyncSecret?: string;
 }): Promise<AiPlatformStatus> {
   return call<typeof input, AiPlatformStatus>('updateAiPlatformConfig', input);
 }
@@ -490,6 +494,8 @@ export function enableWhatsappAttendanceWebhookCf(
   webhook: WhatsappWebhookConfig;
   syncedToEvolution: boolean;
   syncWarning: string | null;
+  n8nSynced?: boolean;
+  n8nSyncWarning?: string | null;
 }> {
   return call<
     { enterpriseId: string; webhookUrl?: string },
@@ -497,6 +503,8 @@ export function enableWhatsappAttendanceWebhookCf(
       webhook: WhatsappWebhookConfig;
       syncedToEvolution: boolean;
       syncWarning: string | null;
+      n8nSynced?: boolean;
+      n8nSyncWarning?: string | null;
     }
   >('enableWhatsappAttendanceWebhook', { enterpriseId, webhookUrl });
 }

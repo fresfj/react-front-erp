@@ -286,7 +286,7 @@ export function AccountWhatsappView() {
     if (!enterpriseId) return;
     setSaving(true);
     try {
-      await saveEnterpriseWhatsappSettingsCf(enterpriseId, {
+      const res = await saveEnterpriseWhatsappSettingsCf(enterpriseId, {
         enabled,
         events,
         ownerAlertPhone: ownerAlertPhone.trim(),
@@ -294,7 +294,13 @@ export function AccountWhatsappView() {
         autoReply,
         aiAssistant,
       });
-      toast.success('Configurações de WhatsApp salvas com sucesso!');
+      if (res.n8nSyncWarning) {
+        toast.warning(`Configurações salvas, mas o sync n8n avisou: ${res.n8nSyncWarning}`);
+      } else if (res.n8nSynced) {
+        toast.success('Configurações salvas e sincronizadas no n8n (Redis)!');
+      } else {
+        toast.success('Configurações de WhatsApp salvas com sucesso!');
+      }
       await loadData(true);
     } catch (error) {
       toast.error(getFirebaseErrorMessage(error, 'Erro ao salvar configurações.'));
@@ -309,10 +315,18 @@ export function AccountWhatsappView() {
     try {
       const res = await enableWhatsappAttendanceWebhookCf(enterpriseId);
       setWebhook(res.webhook);
-      if (res.syncedToEvolution) {
-        toast.success('Webhook de atendimento automático ativado na Evolution API!');
+      if (res.syncedToEvolution && !res.n8nSyncWarning) {
+        toast.success(
+          res.n8nSynced
+            ? 'Webhook ativado na Evolution API e loja sincronizada no n8n (Redis)!'
+            : 'Webhook de atendimento automático ativado na Evolution API!'
+        );
       } else {
-        toast.warning(res.syncWarning || 'Webhook salvo no Firestore (verifique Evolution API).');
+        toast.warning(
+          res.syncWarning ||
+            res.n8nSyncWarning ||
+            'Webhook salvo no Firestore (verifique Evolution API / n8n).'
+        );
       }
       await loadData(true);
     } catch (error) {

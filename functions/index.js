@@ -1982,3 +1982,8 @@ exports.whatsappInboundWebhook = onRequest(
   whatsappService.handleEvolutionInboundWebhook
 );
 
+exports.whatsappN8nBridge = onRequest(
+  { maxInstances: 4, memory: '256MiB', timeoutSeconds: 15 },
+  whatsappService.handleWhatsappN8nBridge
+);
+

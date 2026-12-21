@@ -69,7 +69,7 @@ export type OnlineOrderPaymentChannel = 'online' | 'on_delivery';
 export type OnlineOrderPaymentStatus = 'awaiting_confirmation' | 'confirmed' | 'pay_on_delivery';
 
 export type OnlineOrderDeliveryType = 'pickup' | 'delivery' | 'table';
-export type OnlineOrderSource = 'online_catalog' | 'table_qr' | 'waiter';
+export type OnlineOrderSource = 'online_catalog' | 'table_qr' | 'waiter' | 'whatsapp';
 
 export type OnlineOrder = {
   id: string;
@@ -352,7 +352,9 @@ export function mapOnlineOrder(id: string, data: Record<string, unknown>): Onlin
     paymentStatus,
     pixConfirmedAt: optStr(data.pixConfirmedAt),
     orderSource:
-      data.orderSource === 'table_qr' || data.orderSource === 'waiter'
+      data.orderSource === 'table_qr' ||
+      data.orderSource === 'waiter' ||
+      data.orderSource === 'whatsapp'
         ? data.orderSource
         : 'online_catalog',
     requestedByType: data.requestedByType === 'waiter' ? 'waiter' : 'customer',

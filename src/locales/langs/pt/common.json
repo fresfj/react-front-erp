@@ -1224,7 +1224,7 @@
       "cooldownLabel": "Intervalo mínimo por cliente",
       "onlyWhenClosed": "Enviar somente quando a loja estiver fechada",
       "messageLabel": "Mensagem de boas-vindas",
-      "enableWebhookBtn": "Ativar webhook automático",
+      "enableWebhookBtn": "Ativar webhook",
       "webhookHint": "Para responder mensagens recebidas automaticamente, aponte o webhook da instância para o receptor oficial de atendimento (MESSAGES_UPSERT).",
       "resetTemplate": "Restaurar mensagem padrão",
       "save": "Salvar auto-resposta"

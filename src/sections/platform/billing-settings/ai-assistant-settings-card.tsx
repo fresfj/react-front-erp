@@ -41,6 +41,9 @@ export function AiAssistantSettingsCard() {
   const [storefrontBaseUrl, setStorefrontBaseUrl] = useState(
     typeof window !== 'undefined' ? window.location.origin : ''
   );
+  const [n8nSyncWebhookUrl, setN8nSyncWebhookUrl] = useState('');
+  const [n8nSyncSecret, setN8nSyncSecret] = useState('');
+  const [n8nSyncSecretConfigured, setN8nSyncSecretConfigured] = useState(false);
   const [configured, setConfigured] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -55,6 +58,8 @@ export function AiAssistantSettingsCard() {
       setConfigured(res.apiKeyConfigured);
       if (res.inboundWebhookUrl) setInboundWebhookUrl(res.inboundWebhookUrl);
       if (res.storefrontBaseUrl) setStorefrontBaseUrl(res.storefrontBaseUrl);
+      if (res.n8nSyncWebhookUrl) setN8nSyncWebhookUrl(res.n8nSyncWebhookUrl);
+      setN8nSyncSecretConfigured(Boolean(res.n8nSyncSecretConfigured));
     } catch {
       // silent if not configured yet
     }
@@ -74,10 +79,14 @@ export function AiAssistantSettingsCard() {
         apiKey: apiKey.trim() || undefined,
         inboundWebhookUrl: inboundWebhookUrl.trim(),
         storefrontBaseUrl: storefrontBaseUrl.trim(),
+        n8nSyncWebhookUrl: n8nSyncWebhookUrl.trim(),
+        n8nSyncSecret: n8nSyncSecret.trim() || undefined,
       });
       setConfigured(res.apiKeyConfigured);
       setEffectiveModel(res.effectiveModel);
+      setN8nSyncSecretConfigured(Boolean(res.n8nSyncSecretConfigured));
       setApiKey('');
+      setN8nSyncSecret('');
       toast.success('Configuração da IA da Plataforma salva com segurança!');
     } catch (error) {
       toast.error(getFirebaseErrorMessage(error, 'Erro ao salvar configuração da IA.'));
@@ -184,7 +193,7 @@ export function AiAssistantSettingsCard() {
               placeholder="https://us-central1-checkout-shop-b5bb3.cloudfunctions.net/whatsappInboundWebhook"
               value={inboundWebhookUrl}
               onChange={(e) => setInboundWebhookUrl(e.target.value)}
-              helperText="Usada pelo botão 1-clique 'Ativar webhook automático' em /dashboard/account/whatsapp."
+              helperText="Usada pelo botão 1-clique 'Ativar webhook' em /dashboard/account/whatsapp."
             />
 
             <TextField
@@ -194,6 +203,33 @@ export function AiAssistantSettingsCard() {
               value={storefrontBaseUrl}
               onChange={(e) => setStorefrontBaseUrl(e.target.value)}
               helperText="Prefixo usado pela IA e pela auto-resposta para montar o link /p/{slug}."
+            />
+          </Box>
+
+          <Box
+            sx={{
+              display: 'grid',
+              gap: 2,
+              gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
+            }}
+          >
+            <TextField
+              fullWidth
+              label="URL de Sync n8n (Redis — custo zero Firebase)"
+              placeholder="https://webhook.ds3i.com.br/webhook/erp-whatsapp-sync"
+              value={n8nSyncWebhookUrl}
+              onChange={(e) => setN8nSyncWebhookUrl(e.target.value)}
+              helperText="Recebe o snapshot da loja e cardápio ao salvar em /dashboard/account/whatsapp."
+            />
+
+            <TextField
+              fullWidth
+              type="password"
+              label="Segredo de Sync n8n (x-erp-sync-secret)"
+              placeholder={n8nSyncSecretConfigured ? '••••••••••••••••' : 'Defina um segredo'}
+              value={n8nSyncSecret}
+              onChange={(e) => setN8nSyncSecret(e.target.value)}
+              helperText="Armazenado apenas em platformSecrets/aiAssistant."
             />
           </Box>
 
