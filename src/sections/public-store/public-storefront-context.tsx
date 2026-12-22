@@ -20,6 +20,7 @@ import { preloadPublicStoreImages } from './public-store-image-preloader';
 
 type PublicStorefrontContextValue = {
   getCached: (slug: string) => PublicStorefront | null;
+  isStale: (slug: string) => boolean;
   hydrateStore: (slug: string, data: PublicStorefront) => void;
   ensureStore: (slug: string) => Promise<PublicStorefront>;
   refreshStore: (slug: string) => Promise<PublicStorefront>;
@@ -37,6 +38,7 @@ export function PublicStorefrontProvider({ children }: { children: ReactNode }) 
   const [version, setVersion] = useState(0);
 
   const getCached = useCallback((slug: string) => cacheRef.current!.get(slug), []);
+  const isStale = useCallback((slug: string) => cacheRef.current!.isStale(slug), []);
 
   const hydrateStore = useCallback((slug: string, data: PublicStorefront) => {
     if (!slug) return;
@@ -68,12 +70,13 @@ export function PublicStorefrontProvider({ children }: { children: ReactNode }) 
   const value = useMemo(
     () => ({
       getCached,
+      isStale,
       hydrateStore,
       ensureStore,
       refreshStore,
       version,
     }),
-    [getCached, hydrateStore, ensureStore, refreshStore, version]
+    [getCached, isStale, hydrateStore, ensureStore, refreshStore, version]
   );
 
   return (
@@ -112,6 +115,9 @@ export function usePublicStorefront(
     if (ctx.getCached(slug)) {
       setLoading(false);
       setError(null);
+      if (ctx.isStale(slug)) {
+        ctx.refreshStore(slug).catch(() => undefined);
+      }
       return undefined;
     }
 

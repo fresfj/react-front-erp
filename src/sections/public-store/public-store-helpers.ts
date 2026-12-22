@@ -67,3 +67,39 @@ export function getStoreOpenStatus(store: PublicStorefront | null): {
   }
   return { isOpen: true, text: 'Aberto agora' };
 }
+
+/** Estilo padronizado de carrossel horizontal com scroll invisível (Online, Mesa e Checkout). */
+export const HIDDEN_SCROLLBAR_X_SX = {
+  display: 'flex',
+  overflowX: 'auto',
+  scrollbarWidth: 'none',
+  msOverflowStyle: 'none',
+  WebkitOverflowScrolling: 'touch',
+  scrollSnapType: 'x proximity',
+  '&::-webkit-scrollbar': {
+    display: 'none',
+  },
+} as const;
+
+export function saveStorefrontScrollPosition(pathKey: string): void {
+  if (!pathKey || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(`onlineStore:scrollY:${pathKey}`, String(window.scrollY || 0));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function consumeStorefrontScrollPosition(pathKey: string): number | null {
+  if (!pathKey || typeof window === 'undefined') return null;
+  try {
+    const key = `onlineStore:scrollY:${pathKey}`;
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    window.sessionStorage.removeItem(key);
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}

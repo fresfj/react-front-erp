@@ -260,3 +260,41 @@ export function OrderCardSkeleton() {
     </Card>
   );
 }
+
+export function ProductDetailSkeleton() {
+  return (
+    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', pb: 12 }}>
+      <Box sx={{ maxWidth: PUBLIC_STORE_MAX_WIDTH, mx: 'auto', px: { xs: 2, sm: 3 }, pt: 2 }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}>
+          <Skeleton variant="circular" animation="wave" width={40} height={40} />
+          <Skeleton variant="text" animation="wave" width={140} height={24} />
+          <Skeleton variant="circular" animation="wave" width={40} height={40} />
+        </Stack>
+
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', md: '5fr 7fr' },
+            gap: { xs: 2.5, md: 4 },
+          }}
+        >
+          <Skeleton
+            variant="rounded"
+            animation="wave"
+            sx={{ width: '100%', aspectRatio: '1 / 1', borderRadius: 2.5 }}
+          />
+
+          <Stack spacing={2}>
+            <Skeleton variant="text" animation="wave" width="80%" height={36} />
+            <Skeleton variant="text" animation="wave" width="100%" height={20} />
+            <Skeleton variant="text" animation="wave" width="65%" height={20} />
+            <Skeleton variant="text" animation="wave" width={130} height={32} />
+            <Divider sx={{ borderStyle: 'dashed' }} />
+            <Skeleton variant="rounded" animation="wave" height={110} sx={{ borderRadius: 2 }} />
+            <Skeleton variant="rounded" animation="wave" height={84} sx={{ borderRadius: 2 }} />
+          </Stack>
+        </Box>
+      </Box>
+    </Box>
+  );
+}

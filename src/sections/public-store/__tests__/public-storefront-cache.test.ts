@@ -1,10 +1,34 @@
 import type { PublicStorefront } from 'src/api/firestore/online-orders';
 
-import { vi, it, expect, describe } from 'vitest';
+import { vi, it, expect, describe, beforeEach } from 'vitest';
 
 import { createStorefrontCacheStore } from '../public-storefront-cache';
 
 // ----------------------------------------------------------------------
+
+function createMemoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear() {
+      map.clear();
+    },
+    getItem(key: string) {
+      return map.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(map.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      map.delete(key);
+    },
+    setItem(key: string, value: string) {
+      map.set(key, value);
+    },
+  };
+}
 
 function makeStore(slug: string): PublicStorefront {
   return {
@@ -22,6 +46,10 @@ function makeStore(slug: string): PublicStorefront {
 }
 
 describe('createStorefrontCacheStore', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', createMemoryStorage());
+  });
+
   it('busca apenas uma vez por slug e reaproveita o cache em chamadas subsequentes', async () => {
     const fetcher = vi.fn(async (slug: string) => makeStore(slug));
     const cache = createStorefrontCacheStore(fetcher);
@@ -65,5 +93,51 @@ describe('createStorefrontCacheStore', () => {
 
     expect(res).toBe(hydrated);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('hidrata imediatamente do localStorage dentro do TTL stale e marca isStale corretamente', async () => {
+    let now = 1_000_000;
+    const fetcher = vi.fn(async (slug: string) => makeStore(slug));
+
+    const firstCache = createStorefrontCacheStore(fetcher, {
+      now: () => now,
+      freshTtlMs: 60_000,
+      staleTtlMs: 600_000,
+    });
+    await firstCache.ensure('super-acai');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(firstCache.isStale('super-acai')).toBe(false);
+
+    now += 120_000;
+    const secondCache = createStorefrontCacheStore(fetcher, {
+      now: () => now,
+      freshTtlMs: 60_000,
+      staleTtlMs: 600_000,
+    });
+
+    const cached = secondCache.get('super-acai');
+    expect(cached?.storeName).toBe('Loja super-acai');
+    expect(secondCache.isStale('super-acai')).toBe(true);
+  });
+
+  it('descarta snapshot expirado além do TTL stale', async () => {
+    let now = 1_000_000;
+    const fetcher = vi.fn(async (slug: string) => makeStore(slug));
+
+    const firstCache = createStorefrontCacheStore(fetcher, {
+      now: () => now,
+      freshTtlMs: 60_000,
+      staleTtlMs: 300_000,
+    });
+    await firstCache.ensure('super-acai');
+
+    now += 400_000;
+    const secondCache = createStorefrontCacheStore(fetcher, {
+      now: () => now,
+      freshTtlMs: 60_000,
+      staleTtlMs: 300_000,
+    });
+
+    expect(secondCache.get('super-acai')).toBeNull();
   });
 });

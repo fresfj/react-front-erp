@@ -2,11 +2,46 @@ import type { ReactNode } from 'react';
 import type { PublicStorefrontProduct } from 'src/api/firestore/online-orders';
 import type { SelectedProductComplement } from 'src/sections/inventory/product/complement-rules';
 
-import { useMemo, useState, useContext, useCallback, createContext } from 'react';
+import { useLocation } from 'react-router-dom';
+import { useRef, useMemo, useState, useEffect, useContext, useCallback, createContext } from 'react';
 
 import { buildCartLineKey } from 'src/sections/inventory/product/complement-rules';
 
 // ----------------------------------------------------------------------
+
+function resolveCartStorageKey(pathname: string): string | null {
+  const match = pathname.match(/^\/p\/([^/]+)(?:\/mesa\/([^/]+))?/);
+  if (!match) return null;
+  const slug = decodeURIComponent(match[1]);
+  const tableCode = match[2] ? decodeURIComponent(match[2]) : '';
+  return tableCode ? `onlineStore:cart:v1:${slug}:mesa:${tableCode}` : `onlineStore:cart:v1:${slug}`;
+}
+
+function readCartLinesFromStorage(storageKey: string | null): PublicCartLine[] {
+  if (!storageKey || typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as PublicCartLine[]).filter((l) => l && l.productId && l.qty > 0).map(normalizePublicCartLine);
+  } catch {
+    return [];
+  }
+}
+
+function writeCartLinesToStorage(storageKey: string | null, lines: PublicCartLine[]): void {
+  if (!storageKey || typeof window === 'undefined') return;
+  try {
+    if (lines.length === 0) {
+      window.localStorage.removeItem(storageKey);
+    } else {
+      window.localStorage.setItem(storageKey, JSON.stringify(lines));
+    }
+  } catch {
+    // ignore quota/private storage errors
+  }
+}
 
 export type PublicCartLine = {
   lineKey?: string;
@@ -83,7 +118,24 @@ export function normalizePublicCartLine(line: PublicCartLine): PublicCartLine {
 }
 
 export function PublicCartProvider({ children }: { children: ReactNode }) {
-  const [lines, setLines] = useState<PublicCartLine[]>([]);
+  const { pathname } = useLocation();
+  const storageKey = useMemo(() => resolveCartStorageKey(pathname), [pathname]);
+  const activeKeyRef = useRef<string | null>(storageKey);
+
+  const [lines, setLines] = useState<PublicCartLine[]>(() => readCartLinesFromStorage(storageKey));
+
+  useEffect(() => {
+    if (activeKeyRef.current !== storageKey) {
+      activeKeyRef.current = storageKey;
+      setLines(readCartLinesFromStorage(storageKey));
+    }
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (activeKeyRef.current === storageKey) {
+      writeCartLinesToStorage(storageKey, lines);
+    }
+  }, [lines, storageKey]);
 
   const addLine = useCallback(
     (
