@@ -64,6 +64,7 @@ import {
 import { useAuthContext } from 'src/auth/hooks';
 
 import { ReceiptDialog } from '../receipt-dialog';
+import { clearSavedPosCart } from '../pos-cart-store';
 
 // ----------------------------------------------------------------------
 
@@ -573,6 +574,7 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
                 <Button
                   component={RouterLink}
                   href={paths.dashboard.pos.checkout}
+                  onClick={() => clearSavedPosCart()}
                   color="inherit"
                   variant="outlined"
                   startIcon={<Iconify icon="mingcute:add-line" />}

@@ -83,6 +83,7 @@ import { useAuthContext } from 'src/auth/hooks';
 import { SaleDetailsView } from './sale-details-view';
 import { ProductListDialog } from '../product-list-dialog';
 import { usePosFocusMode } from '../pos-focus-mode-context';
+import { getSavedPosCart, setSavedPosCart, clearSavedPosCart } from '../pos-cart-store';
 import {
   pickFifoBatch,
   PAYMENT_METHODS,
@@ -117,9 +118,6 @@ type CartRow = {
   complements?: SelectedProductComplement[];
   notes?: string;
 };
-
-/** Survive accidental remount when toggling POS focus (layout chrome hide). */
-let savedPosCart: CartRow[] = [];
 
 type PosCheckoutViewProps = {
   standalone?: boolean;
@@ -177,10 +175,10 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const [cart, setCart] = useState<CartRow[]>(() => savedPosCart);
+  const [cart, setCart] = useState<CartRow[]>(() => getSavedPosCart<CartRow>());
 
   useEffect(() => {
-    savedPosCart = cart;
+    setSavedPosCart(cart);
   }, [cart]);
 
   const [enterprise, setEnterprise] = useState<Enterprise | null>(null);
@@ -573,18 +571,19 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
 
       toast.success(t('pos.createSuccess'));
 
+      clearSavedPosCart();
+      setCart([]);
+      setSelectedCustomer(null);
+      setSearchQuery('');
+      setDiscountInput('');
+      setDiscountAmount(0);
+      setPayments([{ method: 'pix', amount: 0 }]);
+      setDeliveryType('pickup');
+      setDeliveryAddress('');
+      setDeliveryFee(0);
+      setNotes('');
+
       if (standalone) {
-        savedPosCart = [];
-        setCart([]);
-        setSelectedCustomer(null);
-        setSearchQuery('');
-        setDiscountInput('');
-        setDiscountAmount(0);
-        setPayments([{ method: 'pix', amount: 0 }]);
-        setDeliveryType('pickup');
-        setDeliveryAddress('');
-        setDeliveryFee(0);
-        setNotes('');
         setCompletedSaleId(saleId);
         loadData();
       } else {
