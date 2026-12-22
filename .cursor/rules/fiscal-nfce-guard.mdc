@@ -1,0 +1,18 @@
+---
+description: Regra obrigatória de validação e simulação fiscal NFC-e 4.00 (Focus NFe e SEFAZ) antes de qualquer deploy
+globs:
+  - "functions/fiscal/**"
+  - "src/sections/fiscal/**"
+alwaysApply: false
+---
+
+# Fiscal NFC-e 4.00 — Validação e Simulação Obrigatória
+
+Ao editar qualquer arquivo fiscal (`functions/fiscal/**` ou `src/sections/fiscal/**`), ler e seguir `.agents/skills/fiscal-nfce-validator/SKILL.md`:
+
+1. Toda emissão Focus NFe e SEFAZ direto deve passar pelo validador pré-envio `validateFocusNfcePayload` / `validateNfceXml` (`functions/fiscal/nfce-validator.js`).
+2. Nunca montar `dhEmi` com `.toISOString().replace(..., '-03:00')`; usar `formatBrazilDhEmi(new Date(), uf)`.
+3. Sempre incluir `tipo_integracao: '2'` para `03`, `04` e `17`, `bandeira_operadora: '99'` para `03`/`04`, e `descricao_pagamento` para `99`.
+4. Sempre garantir fechamento exato em centavos (`vNF = vProd - vDesc + vOutro`) e `valor_troco` quando `sum(vPag) > vNF`.
+5. Antes de qualquer deploy de Cloud Functions fiscais, rodar:
+   `node --test functions/fiscal/nfce-xml.test.cjs functions/fiscal/nfce-validator.test.cjs functions/fiscal/nfce-service.test.cjs`
