@@ -1171,9 +1171,17 @@ export function ProductForm({ currentProduct }: Props) {
               label={t('fiscal.cstOrCsosn')}
               value={watchedCstOrCsosn}
               taxRegime={enterpriseTaxRegime}
-              onChange={(val) =>
-                setValue('cstOrCsosn', val, { shouldValidate: true, shouldDirty: true })
-              }
+              onChange={(val) => {
+                setValue('cstOrCsosn', val, { shouldValidate: true, shouldDirty: true });
+                const cleanCode = val.replace(/\D/g, '');
+                const isSt = ['500', '201', '202', '203', '60', '10', '30', '70'].includes(cleanCode);
+                const cleanCfop = watchedCfop.replace(/\D/g, '');
+                if (isSt && (!cleanCfop || ['5101', '5102', '5103', '5104', '5115'].includes(cleanCfop))) {
+                  setValue('cfopSaleDefault', '5405', { shouldValidate: true, shouldDirty: true });
+                } else if (!isSt && cleanCode && ['5401', '5403', '5405', '5656'].includes(cleanCfop)) {
+                  setValue('cfopSaleDefault', '5102', { shouldValidate: true, shouldDirty: true });
+                }
+              }}
             />
             <Field.Text name="commercialUnit" label={t('fiscal.commercialUnit')} />
             <Field.Text name="cest" label={t('fiscal.cest')} />

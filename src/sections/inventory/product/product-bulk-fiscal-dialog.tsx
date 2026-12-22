@@ -125,7 +125,17 @@ export function ProductBulkFiscalDialog({
 
           <CstCsosnAutocompleteField
             value={cstOrCsosn}
-            onChange={setCstOrCsosn}
+            onChange={(val) => {
+              setCstOrCsosn(val);
+              const cleanCode = val.replace(/\D/g, '');
+              const isSt = ['500', '201', '202', '203', '60', '10', '30', '70'].includes(cleanCode);
+              const cleanCfop = cfopSaleDefault.replace(/\D/g, '');
+              if (isSt && (!cleanCfop || ['5101', '5102', '5103', '5104', '5115'].includes(cleanCfop))) {
+                setCfopSaleDefault('5405');
+              } else if (!isSt && cleanCode && ['5401', '5403', '5405', '5656'].includes(cleanCfop)) {
+                setCfopSaleDefault('5102');
+              }
+            }}
             taxRegime={taxRegime}
             disabled={saving}
           />

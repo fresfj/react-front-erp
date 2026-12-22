@@ -165,6 +165,7 @@ export function AccountFiscalForm() {
   const nfceEnvironment = watch('nfceEnvironment');
   const isSefazDirect = provider === 'sefaz-direct';
   const isSefazSimulator = provider === 'sefaz-simulator';
+  const isFocus = provider === 'focus';
 
   const handleTestCertSefaz = async () => {
     if (!enterpriseId) return;
@@ -387,6 +388,16 @@ export function AccountFiscalForm() {
                   SC, RJ, RS, ES e DF.
                 </Alert>
               )}
+              {isFocus && (
+                <Alert severity="info">
+                  <strong>Focus NFe ({nfceEnvironment === 'production' ? 'Produção' : 'Homologação'}):</strong>{' '}
+                  o <strong>ID do CSC</strong> e o <strong>Token CSC</strong> precisam ser gerados
+                  no <strong>Portal da SEFAZ do seu estado</strong> para o{' '}
+                  <strong>mesmo ambiente</strong> ({nfceEnvironment === 'production' ? 'Produção' : 'Homologação'}) e
+                  também cadastrados em <strong>Painel Focus NFe → Empresas → Editar → NFC-e</strong>.
+                  O CSC de Produção não funciona em Homologação (e vice-versa).
+                </Alert>
+              )}
               <Box
                 columnGap={2}
                 rowGap={3}
@@ -437,7 +448,12 @@ export function AccountFiscalForm() {
                   <MenuItem value="80mm">80mm</MenuItem>
                   <MenuItem value="a5">A5</MenuItem>
                 </Field.Select>
-                <Field.Text name="nfceCscId" label={t('fiscal.cscId')} disabled={!canEdit} />
+                <Field.Text
+                  name="nfceCscId"
+                  label={t('fiscal.cscId')}
+                  disabled={!canEdit}
+                  helperText={isFocus ? 'Ex.: 000001 (mesmo ID cadastrado na SEFAZ e na Focus NFe)' : undefined}
+                />
                 {!isSefazDirect && !isSefazSimulator && (
                   <Field.Text
                     name="apiToken"
