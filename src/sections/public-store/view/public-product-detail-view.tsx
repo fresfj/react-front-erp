@@ -33,6 +33,7 @@ import { IncrementerButton } from 'src/sections/product/components/incrementer-b
 import {
   validateGroupSelection,
   getEffectiveOptionPrice,
+  formatComplementsSummaryText,
 } from 'src/sections/inventory/product/complement-rules';
 
 import { usePublicCart } from '../public-cart-context';
@@ -49,6 +50,18 @@ import {
 } from '../public-store-helpers';
 
 // ----------------------------------------------------------------------
+
+function buildSelectionsFromComplements(
+  complements?: SelectedProductComplement[]
+): Record<string, Record<string, number>> {
+  const map: Record<string, Record<string, number>> = {};
+  (complements || []).forEach((comp) => {
+    if (!comp.groupId || !comp.optionId || comp.qty <= 0) return;
+    if (!map[comp.groupId]) map[comp.groupId] = {};
+    map[comp.groupId][comp.optionId] = comp.qty;
+  });
+  return map;
+}
 
 export function PublicProductDetailView() {
   const { slug = '', tableCode = '', productSlug = '' } = useParams();
@@ -80,12 +93,21 @@ export function PublicProductDetailView() {
       .sort((a, b) => a.sortOrder - b.sortOrder);
   }, [product, store?.complementGroups]);
 
+  const productCartLines = useMemo(
+    () => (product ? cart.lines.filter((line) => line.productId === product.id) : []),
+    [cart.lines, product]
+  );
+
+  const totalQtyInCart = useMemo(
+    () => productCartLines.reduce((sum, line) => sum + line.qty, 0),
+    [productCartLines]
+  );
+
+  const [addingNewVariant, setAddingNewVariant] = useState(false);
+
   const existingInCart = useMemo(
-    () =>
-      product && productGroups.length === 0
-        ? cart.lines.find((line) => line.productId === product.id)
-        : undefined,
-    [cart.lines, product, productGroups.length]
+    () => (!addingNewVariant && productCartLines.length === 1 ? productCartLines[0] : undefined),
+    [addingNewVariant, productCartLines]
   );
 
   const [qty, setQty] = useState(1);
@@ -94,26 +116,30 @@ export function PublicProductDetailView() {
     Record<string, Record<string, number>>
   >({});
 
-  const initializedProductIdRef = useRef<string | null>(null);
+  const initializedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    setAddingNewVariant(false);
+    initializedKeyRef.current = null;
   }, [productSlug]);
 
   useEffect(() => {
     if (!product) return;
-    if (initializedProductIdRef.current === product.id) return;
-    initializedProductIdRef.current = product.id;
+    const initKey = `${product.id}|${addingNewVariant ? 'new' : existingInCart?.lineKey || 'empty'}`;
+    if (initializedKeyRef.current === initKey) return;
+    initializedKeyRef.current = initKey;
 
-    if (productGroups.length === 0 && existingInCart) {
+    if (existingInCart) {
       setQty(existingInCart.qty);
       setItemNotes(existingInCart.notes || '');
+      setComplementSelections(buildSelectionsFromComplements(existingInCart.complements));
     } else {
       setQty(1);
       setItemNotes('');
+      setComplementSelections({});
     }
-    setComplementSelections({});
-  }, [existingInCart, product, productGroups.length]);
+  }, [addingNewVariant, existingInCart, product]);
 
   const lightboxSlides = useMemo(
     () => (product?.imageUrl ? [{ src: product.imageUrl, alt: product.name }] : []),
@@ -244,8 +270,13 @@ export function PublicProductDetailView() {
       return;
     }
 
-    if (productGroups.length === 0 && existingInCart) {
-      cart.updateLine(existingInCart.lineKey || product.id, qty, itemNotes);
+    if (existingInCart) {
+      cart.updateLine(
+        existingInCart.lineKey || product.id,
+        qty,
+        itemNotes,
+        productGroups.length > 0 ? complementValidationSummary.selectedItems : undefined
+      );
       toast.success(`${product.name} atualizado na sacola!`);
     } else {
       cart.addLine(
@@ -488,26 +519,94 @@ export function PublicProductDetailView() {
                 </Card>
               )}
 
-              <Stack direction="row" spacing={1} alignItems="baseline">
-                <Typography
-                  variant="h5"
-                  sx={{ fontWeight: 800, color: hasPromo ? 'error.main' : 'primary.main' }}
-                >
-                  {productGroups.length > 0
-                    ? `A partir de ${fCurrency(product.salePrice)}`
-                    : fCurrency(product.salePrice)}
-                </Typography>
-
-                {hasPromo && (
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                <Stack direction="row" spacing={1} alignItems="baseline">
                   <Typography
-                    variant="body2"
-                    sx={{ textDecoration: 'line-through', color: 'text.disabled' }}
+                    variant="h5"
+                    sx={{ fontWeight: 800, color: hasPromo ? 'error.main' : 'primary.main' }}
                   >
-                    {fCurrency(product.originalPrice as number)}
+                    {productGroups.length > 0
+                      ? `A partir de ${fCurrency(product.salePrice)}`
+                      : fCurrency(product.salePrice)}
                   </Typography>
+
+                  {hasPromo && (
+                    <Typography
+                      variant="body2"
+                      sx={{ textDecoration: 'line-through', color: 'text.disabled' }}
+                    >
+                      {fCurrency(product.originalPrice as number)}
+                    </Typography>
+                  )}
+                </Stack>
+
+                {totalQtyInCart > 0 && (
+                  <Chip
+                    size="small"
+                    color="primary"
+                    icon={<Iconify icon="solar:bag-check-bold" width={14} />}
+                    label={`${totalQtyInCart} ${totalQtyInCart === 1 ? 'item' : 'itens'} na sacola`}
+                    sx={{ fontWeight: 700 }}
+                  />
                 )}
               </Stack>
             </Box>
+
+            {productCartLines.length > 1 && (
+              <Card
+                variant="outlined"
+                sx={{ p: 1.75, borderRadius: 2, bgcolor: 'background.neutral' }}
+              >
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25 }}>
+                  Já na sua sacola ({totalQtyInCart})
+                </Typography>
+
+                <Stack divider={<Divider sx={{ borderStyle: 'dashed', my: 1.25 }} />}>
+                  {productCartLines.map((line) => {
+                    const lineId = line.lineKey || line.productId;
+                    const summary = formatComplementsSummaryText(line.complements);
+                    return (
+                      <Stack
+                        key={lineId}
+                        direction="row"
+                        alignItems="center"
+                        justifyContent="space-between"
+                        spacing={1.5}
+                      >
+                        <Box sx={{ flex: 1, minWidth: 0 }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                            {fCurrency(line.unitPrice * line.qty)}
+                          </Typography>
+                          {summary && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                              + {summary}
+                            </Typography>
+                          )}
+                          {line.notes && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                              Obs: {line.notes}
+                            </Typography>
+                          )}
+                        </Box>
+
+                        <IncrementerButton
+                          size="medium"
+                          quantity={line.qty}
+                          disabledIncrease={line.qty >= 99}
+                          onDecrease={() => cart.updateQty(lineId, line.qty - 1)}
+                          onIncrease={() => cart.updateQty(lineId, line.qty + 1)}
+                          onDelete={() => {
+                            cart.removeLine(lineId);
+                            toast.info('Item removido da sacola.');
+                          }}
+                          sx={{ height: 44, width: 112, borderRadius: 1.25, bgcolor: 'background.paper' }}
+                        />
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+              </Card>
+            )}
 
             {productGroups.length > 0 && (
               <>
@@ -553,60 +652,65 @@ export function PublicProductDetailView() {
           borderTop: (theme) =>
             `1px solid ${varAlpha(theme.vars.palette.grey['500Channel'], 0.16)}`,
           bgcolor: 'background.paper',
-          py: 1.5,
+          pt: 1.5,
+          pb: {
+            xs: 'max(14px, calc(12px + env(safe-area-inset-bottom)))',
+            sm: 1.75,
+          },
           px: { xs: 2, sm: 3 },
         }}
       >
-        <Stack
-          direction="row"
-          alignItems="center"
-          spacing={1.5}
-          sx={{ maxWidth: PUBLIC_STORE_MAX_WIDTH, mx: 'auto' }}
-        >
-          <IncrementerButton
-            quantity={qty}
-            disabledDecrease={qty <= 1}
-            disabledIncrease={qty >= 99}
-            onDecrease={() => setQty((prev) => Math.max(1, prev - 1))}
-            onIncrease={() => setQty((prev) => Math.min(99, prev + 1))}
-          />
+        <Stack spacing={1} sx={{ maxWidth: PUBLIC_STORE_MAX_WIDTH, mx: 'auto' }}>
+          {!complementValidationSummary.valid && (
+            <Typography
+              variant="caption"
+              color="warning.main"
+              sx={{ fontWeight: 600, textAlign: 'center' }}
+            >
+              Selecione os itens obrigatórios em &ldquo;
+              {complementValidationSummary.firstInvalidGroupName}&rdquo; para adicionar.
+            </Typography>
+          )}
 
-          <Button
-            fullWidth
-            size="large"
-            variant="contained"
-            disabled={isBlockedClosed || !complementValidationSummary.valid}
-            onClick={handleAddToCart}
-            sx={{
-              height: 46,
-              fontWeight: 700,
-              justifyContent: 'space-between',
-              px: 2,
-              borderRadius: 1.5,
-            }}
-          >
-            <span>
-              {productGroups.length === 0 && existingInCart ? 'Atualizar' : 'Adicionar'}
-            </span>
-            <span>{fCurrency(totalPrice)}</span>
-          </Button>
-
-          {productGroups.length === 0 && existingInCart && (
-            <IconButton
-              color="error"
-              aria-label="Remover item da sacola"
-              onClick={handleRemoveFromCart}
+          <Stack direction="row" alignItems="center" spacing={1.5}>
+            <IncrementerButton
+              size="medium"
+              quantity={qty}
+              disabledDecrease={qty <= 1}
+              disabledIncrease={qty >= 99}
+              onDecrease={() => setQty((prev) => Math.max(1, prev - 1))}
+              onIncrease={() => setQty((prev) => Math.min(99, prev + 1))}
+              onDelete={existingInCart ? handleRemoveFromCart : undefined}
               sx={{
-                width: 46,
-                height: 46,
-                border: (theme) =>
-                  `1px solid ${varAlpha(theme.vars.palette.error.mainChannel, 0.32)}`,
+                height: 52,
+                width: 124,
                 borderRadius: 1.5,
+                bgcolor: 'background.paper',
+              }}
+            />
+
+            <Button
+              fullWidth
+              size="large"
+              variant="contained"
+              color="primary"
+              disabled={isBlockedClosed || !complementValidationSummary.valid}
+              onClick={handleAddToCart}
+              sx={{
+                flex: 1,
+                height: 52,
+                fontWeight: 700,
+                fontSize: { xs: 15, sm: 16 },
+                justifyContent: 'space-between',
+                px: { xs: 2, sm: 2.5 },
+                borderRadius: 1.5,
+                whiteSpace: 'nowrap',
               }}
             >
-              <Iconify icon="solar:trash-bin-trash-bold" width={20} />
-            </IconButton>
-          )}
+              <span>{existingInCart ? 'Atualizar' : 'Adicionar'}</span>
+              <span>{fCurrency(totalPrice)}</span>
+            </Button>
+          </Stack>
         </Stack>
       </Paper>
 
