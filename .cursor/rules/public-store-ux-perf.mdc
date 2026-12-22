@@ -1,0 +1,18 @@
+---
+description: Regras obrigatórias de UX, performance e conselho de 4 agentes para Cardápio Online e Mesa (/p/:slug/*)
+globs:
+  - "src/sections/public-store/**"
+  - "src/pages/public-store/**"
+  - "src/routes/sections/public-store.tsx"
+alwaysApply: false
+---
+
+# Cardápio Online & Mesa — UX, Performance e Conselho de Qualidade
+
+Ao editar qualquer arquivo do módulo `public-store`, ler e seguir `.agents/skills/public-store-quality-council/SKILL.md`:
+
+1. **Performance:** não introduzir `<Image effect="blur" />` dentro de listas/carrosséis; usar `StorefrontLazyImage` (`loading="lazy" decoding="async"`), `React.memo` em cards e `useDeferredValue` em buscas.
+2. **Scroll invisível:** todo carrossel horizontal deve usar `HIDDEN_SCROLLBAR_X_SX` de `public-store-helpers.ts`.
+3. **Resiliência de Storage:** todo acesso a `localStorage`/`sessionStorage` deve estar envolvido em `try/catch`.
+4. **Online + Mesa:** toda nova tela/ação deve considerar ambos os modos (`/p/:slug` e `/p/:slug/mesa/:tableCode`).
+5. **Gate obrigatório:** rodar `./node_modules/.bin/eslint --max-warnings=0`, `./node_modules/.bin/tsc --noEmit` e `yarn vitest run src/sections/public-store/__tests__`.
