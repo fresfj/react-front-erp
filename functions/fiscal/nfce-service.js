@@ -289,6 +289,26 @@ async function issueSaleNfceForEnterprise(db, { enterpriseId, saleId, issuerFact
     throw err;
   }
   const sale = { id: saleId, ...saleSnap.data() };
+
+  // Idempotência: nunca emitir em duplicidade venda já autorizada ou cancelada
+  if (sale.nfceStatus === 'authorized') {
+    return {
+      nfceNumber: sale.nfceNumber || '',
+      nfceKey: sale.nfceKey || '',
+      nfceProtocol: sale.nfceProtocol || '',
+      nfceIssuedAt: sale.nfceIssuedAt || nowIso(),
+      nfceDanfeUrl: sale.nfceDanfeUrl || undefined,
+      nfceQrCodeUrl: sale.nfceQrCodeUrl || undefined,
+      nfceSimulated: Boolean(sale.nfceSimulated),
+      alreadyAuthorized: true,
+    };
+  }
+  if (sale.status === 'cancelled' || sale.nfceStatus === 'cancelled') {
+    const err = new Error('Venda cancelada não pode emitir NFC-e.');
+    err.code = 'failed-precondition';
+    throw err;
+  }
+
   const products = await loadProductsForSale(db, enterpriseId, sale);
 
   const gate = canEmitNfce(

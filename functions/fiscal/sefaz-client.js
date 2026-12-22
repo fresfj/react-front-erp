@@ -105,6 +105,42 @@ function postSoapMtls({ endpointUrl, body, certificatePem, privateKeyPem, timeou
   });
 }
 
+function parseAutorizacaoResponse(raw) {
+  // Em envio síncrono (indSinc=1), <retEnviNFe> traz cStat=104 ("Lote processado")
+  // e o resultado real da NFC-e (100=Autorizado ou rejeição) vem dentro de <protNFe><infProt>.
+  const infProtMatch = String(raw || '').match(/<infProt\b[^>]*>([\s\S]*?)<\/infProt>/i);
+  const targetXml = infProtMatch ? infProtMatch[1] : raw;
+
+  const cStat = extractTag(targetXml, 'cStat') || extractTag(raw, 'cStat');
+  const xMotivo = extractTag(targetXml, 'xMotivo') || extractTag(raw, 'xMotivo');
+  const chNFe = extractTag(targetXml, 'chNFe') || extractTag(raw, 'chNFe');
+  const nProt = extractTag(targetXml, 'nProt') || extractTag(raw, 'nProt');
+  const nNF = extractTag(targetXml, 'nNF') || extractTag(raw, 'nNF');
+
+  // 100 = autorizado uso NFe; 150 = autorizado fora de prazo
+  if (cStat === '100' || cStat === '150') {
+    return {
+      status: 'authorized',
+      nfceKey: chNFe,
+      nfceProtocol: nProt,
+      nfceNumber: nNF,
+      cStat,
+      xMotivo,
+      raw,
+    };
+  }
+
+  return {
+    status: 'rejected',
+    nfceKey: chNFe || '',
+    nfceProtocol: nProt || '',
+    nfceNumber: nNF || '',
+    cStat,
+    xMotivo: cStat ? `[SEFAZ ${cStat}] ${xMotivo || 'Rejeitado'}` : xMotivo || 'SEFAZ rejected',
+    raw,
+  };
+}
+
 async function autorizarNfce({
   endpointUrl,
   signedXml,
@@ -134,34 +170,7 @@ async function autorizarNfce({
     throw err;
   }
 
-  const cStat = extractTag(raw, 'cStat');
-  const xMotivo = extractTag(raw, 'xMotivo');
-  const chNFe = extractTag(raw, 'chNFe');
-  const nProt = extractTag(raw, 'nProt');
-  const nNF = extractTag(raw, 'nNF');
-
-  // 100 = autorizado uso NFe; 150 = autorizado fora de prazo
-  if (cStat === '100' || cStat === '150') {
-    return {
-      status: 'authorized',
-      nfceKey: chNFe,
-      nfceProtocol: nProt,
-      nfceNumber: nNF,
-      cStat,
-      xMotivo,
-      raw,
-    };
-  }
-
-  return {
-    status: 'rejected',
-    nfceKey: chNFe || '',
-    nfceProtocol: nProt || '',
-    nfceNumber: nNF || '',
-    cStat,
-    xMotivo: xMotivo || `SEFAZ cStat=${cStat || 'unknown'}`,
-    raw,
-  };
+  return parseAutorizacaoResponse(raw);
 }
 
 async function consultarStatusServico({
@@ -199,6 +208,7 @@ async function consultarStatusServico({
 module.exports = {
   autorizarNfce,
   consultarStatusServico,
+  parseAutorizacaoResponse,
   buildSoapEnvelope,
   buildStatusServicoEnvelope,
   extractTag,

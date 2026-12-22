@@ -1,8 +1,18 @@
-const { focusRequest } = require('./focus-client');
+const { focusRequest, getFocusBaseUrl } = require('./focus-client');
 const { loadPfx, signNfceXml, generateSelfSignedTestA1 } = require('./a1-signer');
-const { buildNfceXml } = require('./nfce-xml');
+const {
+  buildNfceXml,
+  formatBrazilDhEmi,
+  resolveSafeNfceCfop,
+  resolveSafeNfceCsosn,
+  normalizeSaleFiscalMath,
+  resolveCrt,
+  resolveRespTec,
+  unitPriceStr,
+} = require('./nfce-xml');
 const { autorizarNfce } = require('./sefaz-client');
 const { resolveNfceEndpoint } = require('./uf-endpoints');
+const { validateFocusNfcePayload, validateNfceXml } = require('./nfce-validator');
 
 function nowIso() {
   return new Date().toISOString();
@@ -62,60 +72,87 @@ function digitsOnly(value) {
  * Field names follow Focus cloud API (POST /v2/nfce?ref=).
  */
 function buildFocusNfcePayload({ sale, enterprise, productsById, secrets }) {
-  const items = (sale.items || []).map((line, index) => {
+  const crt = resolveCrt(enterprise.taxRegime);
+  const fiscalMath = normalizeSaleFiscalMath(sale);
+
+  const items = fiscalMath.itemRows.map((row, index) => {
+    const { line, qty, unitPrice, grossCents, descCents, outroCents } = row;
     const product = productsById[line.productId] || {};
-    const qty = Number(line.qty) || 1;
-    const unitPrice = Number(line.unitPrice) || 0;
-    return {
+    const cstOrCsosn = resolveSafeNfceCsosn(product.cstOrCsosn, crt);
+    const ncm = digitsOnly(product.ncm || '');
+
+    const itemPayload = {
       numero_item: String(index + 1),
       codigo_produto: String(product.sku || line.productId || index + 1),
-      descricao: String(line.productName || product.name || 'Item'),
-      codigo_ncm: String(product.ncm || ''),
-      cfop: String(product.cfopSaleDefault || '5102'),
-      unidade_comercial: String(product.commercialUnit || product.unit || 'UN'),
+      descricao: String(line.productName || product.name || 'Item').slice(0, 120),
+      codigo_ncm: ncm,
+      cfop: resolveSafeNfceCfop(product.cfopSaleDefault, cstOrCsosn),
+      unidade_comercial: String(product.commercialUnit || product.unit || 'UN').slice(0, 6),
       quantidade_comercial: String(qty),
-      valor_unitario_comercial: moneyStr(unitPrice),
-      valor_bruto: moneyStr(qty * unitPrice),
-      unidade_tributavel: String(product.commercialUnit || product.unit || 'UN'),
+      valor_unitario_comercial: unitPriceStr(unitPrice),
+      valor_bruto: moneyStr(grossCents / 100),
+      unidade_tributavel: String(product.commercialUnit || product.unit || 'UN').slice(0, 6),
       quantidade_tributavel: String(qty),
-      valor_unitario_tributavel: moneyStr(unitPrice),
+      valor_unitario_tributavel: unitPriceStr(unitPrice),
       icms_origem: String(product.origin ?? 0),
-      icms_situacao_tributaria: String(product.cstOrCsosn || ''),
+      icms_situacao_tributaria: cstOrCsosn,
     };
+
+    if (descCents > 0) itemPayload.valor_desconto = moneyStr(descCents / 100);
+    if (outroCents > 0) itemPayload.valor_outras_despesas = moneyStr(outroCents / 100);
+
+    return itemPayload;
   });
 
-  const payments = (sale.payments || []).map((p) => ({
-    forma_pagamento:
-      p.method === 'cash'
-        ? '01'
-        : p.method === 'pix'
-          ? '17'
-          : p.method === 'debit'
-            ? '04'
-            : p.method === 'credit'
-              ? '03'
-              : '99',
-    valor_pagamento: moneyStr(p.amount),
-  }));
+  const payments = fiscalMath.payments.map((p) => {
+    const entry = {
+      forma_pagamento: p.code,
+      valor_pagamento: moneyStr(p.amountCents / 100),
+    };
+
+    // SEFAZ Rejeição 391: cartão crédito (03), débito (04) e PIX (17) exigem tipo_integracao
+    if (p.code === '03' || p.code === '04') {
+      entry.tipo_integracao = '2'; // 2 = Pagamento não integrado (POS avulso)
+      entry.bandeira_operadora = '99'; // 99 = Outros
+    } else if (p.code === '17') {
+      entry.tipo_integracao = '2';
+    } else if (p.code === '99') {
+      // SEFAZ Rejeição 441: forma 99 exige descrição
+      entry.descricao_pagamento = 'Outros';
+    }
+
+    return entry;
+  });
 
   const cnpj = digitsOnly(enterprise.document || enterprise.cnpj);
+  const respTec = resolveRespTec(enterprise);
+  const { dhEmi } = formatBrazilDhEmi(new Date(), enterprise.state || enterprise.uf);
   const payload = {
     cnpj_emitente: cnpj,
     nome_emitente: String(enterprise.name || ''),
-    data_emissao: sale.createdAt || nowIso(),
+    data_emissao: dhEmi,
     modalidade_frete: '9',
     local_destino: '1',
     presenca_comprador: '1',
     natureza_operacao: 'VENDA',
     serie: String(enterprise.nfceSeries || '1'),
+    cnpj_responsavel_tecnico: respTec.cnpj,
+    contato_responsavel_tecnico: respTec.contato,
+    email_responsavel_tecnico: respTec.email,
+    telefone_responsavel_tecnico: respTec.telefone,
     items,
-    formas_pagamento: payments.length
-      ? payments
-      : [{ forma_pagamento: '01', valor_pagamento: moneyStr(sale.total) }],
-    valor_produtos: moneyStr(sale.subtotal ?? sale.total),
-    valor_desconto: moneyStr(sale.discount || 0),
-    valor_total: moneyStr(sale.total),
+    formas_pagamento: payments,
+    valor_produtos: moneyStr(fiscalMath.sumProdCents / 100),
+    valor_desconto: moneyStr(fiscalMath.sumDescCents / 100),
+    valor_total: moneyStr(fiscalMath.vNFCents / 100),
   };
+
+  if (fiscalMath.sumOutroCents > 0) {
+    payload.valor_outras_despesas = moneyStr(fiscalMath.sumOutroCents / 100);
+  }
+  if (fiscalMath.trocoCents > 0) {
+    payload.valor_troco = moneyStr(fiscalMath.trocoCents / 100);
+  }
 
   if (secrets?.cscId) payload.codigo_unico_csc = String(secrets.cscId);
   if (secrets?.cscToken) payload.csc = String(secrets.cscToken);
@@ -127,19 +164,43 @@ function buildFocusNfcePayload({ sale, enterprise, productsById, secrets }) {
   return payload;
 }
 
-function normalizeAuthorized(data, saleId) {
+function resolveFocusDanfeUrl(rawUrl, environment) {
+  if (!rawUrl) return undefined;
+  const str = String(rawUrl).trim();
+  if (!str) return undefined;
+  if (/^https?:\/\//i.test(str)) return str;
+  const base = getFocusBaseUrl(environment);
+  return `${base.replace(/\/$/, '')}/${str.replace(/^\//, '')}`;
+}
+
+function normalizeAuthorized(data, saleId, environment = 'homologation') {
   if (data.status && data.status !== 'autorizado' && data.status !== 'authorized') {
-    const err = new Error(data.mensagem || data.message || `Focus status: ${data.status}`);
+    const sefazCode = data.status_sefaz ? `[SEFAZ ${data.status_sefaz}] ` : '';
+    const detail =
+      data.mensagem_sefaz ||
+      data.mensagem ||
+      data.message ||
+      (Array.isArray(data.erros) && data.erros.map((e) => e.mensagem || e).join(' | ')) ||
+      `Focus status: ${data.status}`;
+    const err = new Error(`${sefazCode}${detail}`);
     err.focus = data;
+    err.statusSefaz = data.status_sefaz || undefined;
     err.code = 'provider_reject';
     throw err;
   }
+  const rawKey = String(data.chave_nfe || data.nfceKey || '');
+  const cleanKey = rawKey.replace(/^NFe/i, '');
   return {
     status: 'authorized',
     nfceNumber: String(data.numero || data.nfceNumber || ''),
-    nfceKey: String(data.chave_nfe || data.nfceKey || ''),
-    nfceProtocol: String(data.protocolo || data.nfceProtocol || ''),
-    nfceDanfeUrl: data.caminho_danfe || data.url_danfe || data.nfceDanfeUrl || undefined,
+    nfceKey: cleanKey,
+    nfceProtocol: String(
+      data.protocolo || data.protocolo_autorizacao || data.nfceProtocol || ''
+    ),
+    nfceDanfeUrl: resolveFocusDanfeUrl(
+      data.caminho_danfe || data.url_danfe || data.nfceDanfeUrl,
+      environment
+    ),
     nfceQrCodeUrl: data.qrcode_url || data.nfceQrCodeUrl || undefined,
     nfceIssuedAt: data.data_emissao || nowIso(),
     ref: String(data.ref || saleId),
@@ -160,15 +221,24 @@ function createFocusFiscalIssuer() {
         productsById,
         secrets,
       });
+      const crt = resolveCrt(enterprise?.taxRegime);
+      const validation = validateFocusNfcePayload(body, { crt });
+      if (!validation.ok) {
+        const err = new Error(`Validação fiscal pré-envio falhou: ${validation.errors.join(' | ')}`);
+        err.code = 'fiscal_validation_failed';
+        err.validationErrors = validation.errors;
+        throw err;
+      }
+      const resolvedEnv = environment || enterprise.nfceEnvironment || 'homologation';
       const ref = encodeURIComponent(saleId || sale.id);
       const data = await focusRequest({
         token: secrets.apiToken,
-        env: environment || enterprise.nfceEnvironment || 'homologation',
+        env: resolvedEnv,
         method: 'POST',
         path: `/v2/nfce?ref=${ref}`,
         body,
       });
-      return normalizeAuthorized(data, saleId || sale.id);
+      return normalizeAuthorized(data, saleId || sale.id, resolvedEnv);
     },
     async cancel(input) {
       const { saleId, secrets, environment, justification } = input;
@@ -216,6 +286,15 @@ function createSefazDirectFiscalIssuer() {
         environment: environment || 'homologation',
         csc: { cscId: secrets.cscId, cscToken: secrets.cscToken },
       });
+      const xmlValidation = validateNfceXml(xml);
+      if (!xmlValidation.ok) {
+        const err = new Error(
+          `Validação fiscal XML pré-envio falhou: ${xmlValidation.errors.join(' | ')}`
+        );
+        err.code = 'fiscal_validation_failed';
+        err.validationErrors = xmlValidation.errors;
+        throw err;
+      }
       const { privateKeyPem, certificatePem } = loadPfx({
         pfxBase64: secrets.a1PfxBase64,
         password: secrets.a1Password,
@@ -271,6 +350,15 @@ function createSefazSimulatorFiscalIssuer() {
           cscToken: secrets?.cscToken || 'SIMULACAO-CSC-TOKEN-00000000',
         },
       });
+      const xmlValidation = validateNfceXml(xml);
+      if (!xmlValidation.ok) {
+        const err = new Error(
+          `Validação fiscal XML simulada falhou: ${xmlValidation.errors.join(' | ')}`
+        );
+        err.code = 'fiscal_validation_failed';
+        err.validationErrors = xmlValidation.errors;
+        throw err;
+      }
       const { privateKeyPem, certificatePem } = generateSelfSignedTestA1(
         enterprise?.name || 'SIMULACAO SEFAZ'
       );
@@ -323,4 +411,5 @@ module.exports = {
   createSefazDirectFiscalIssuer,
   createSefazSimulatorFiscalIssuer,
   buildFocusNfcePayload,
+  normalizeAuthorized,
 };
