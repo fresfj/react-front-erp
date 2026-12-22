@@ -275,6 +275,10 @@ export const paths = {
   },
   publicStore: {
     root: (slug: string) => `/p/${slug}`,
+    table: (slug: string, tableCode: string) => `/p/${slug}/mesa/${tableCode}`,
+    product: (slug: string, productSlug: string) => `/p/${slug}/produto/${productSlug}`,
+    tableProduct: (slug: string, tableCode: string, productSlug: string) =>
+      `/p/${slug}/mesa/${tableCode}/produto/${productSlug}`,
     checkout: (slug: string) => `/p/${slug}/checkout`,
     orders: (slug: string) => `/p/${slug}/orders`,
     order: (slug: string, orderId: string) => `/p/${slug}/order/${orderId}`,
