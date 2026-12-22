@@ -1,38 +1,30 @@
-import type { SelectedProductComplement } from 'src/sections/inventory/product/complement-rules';
 import type {
   TableAttentionResult,
   PublicStorefrontProduct,
   PublicTableSessionStatus,
-  PublicStorefrontComplementGroup,
 } from 'src/api/firestore/online-orders';
 
-import { useParams, useNavigate } from 'react-router-dom';
-import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
+import { useParams, useLocation, useNavigate } from 'react-router-dom';
+import { useRef, useMemo, useState, useEffect, useCallback, useDeferredValue } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
-import Chip from '@mui/material/Chip';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
 import Badge from '@mui/material/Badge';
 import Drawer from '@mui/material/Drawer';
-import Dialog from '@mui/material/Dialog';
 import Button from '@mui/material/Button';
 import Avatar from '@mui/material/Avatar';
 import Divider from '@mui/material/Divider';
 import Tooltip from '@mui/material/Tooltip';
 import MenuList from '@mui/material/MenuList';
 import MenuItem from '@mui/material/MenuItem';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import ButtonBase from '@mui/material/ButtonBase';
-import DialogTitle from '@mui/material/DialogTitle';
 import { alpha, useTheme } from '@mui/material/styles';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import DialogContent from '@mui/material/DialogContent';
-import DialogActions from '@mui/material/DialogActions';
 import BottomNavigation from '@mui/material/BottomNavigation';
 import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 
@@ -41,8 +33,7 @@ import { paths } from 'src/routes/paths';
 import { formatCep } from 'src/utils/br-docs';
 import { fCurrency } from 'src/utils/format-number';
 import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
-import { getEffectiveProductPrice } from 'src/utils/product-pricing';
-import { getHighlightParts, normalizeSearchText } from 'src/utils/smart-product-search';
+import { normalizeSearchText } from 'src/utils/smart-product-search';
 
 import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
@@ -56,26 +47,21 @@ import {
 import { Image } from 'src/components/image';
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
-import { Lightbox, useLightBox } from 'src/components/lightbox';
 import { usePopover, CustomPopover } from 'src/components/custom-popover';
 import { PwaInstallButton } from 'src/components/pwa-install-button/pwa-install-button';
-import { ProductImageBadges } from 'src/components/product-badges/product-image-badges';
 import { PaymentMethodIcon, PaymentBrandLogos } from 'src/components/payment-method-icon';
 
-import { IncrementerButton } from 'src/sections/product/components/incrementer-button';
-import {
-  validateGroupSelection,
-  getEffectiveOptionPrice,
-} from 'src/sections/inventory/product/complement-rules';
-
 import { usePublicCart } from '../public-cart-context';
+import { buildProductSlug } from '../public-product-slug';
 import { StorefrontSkeleton } from '../public-store-skeletons';
 import { PublicStoreSearchBar } from '../public-store-search-bar';
+import { StorefrontProductCard } from '../storefront-product-card';
 import { usePublicStorefront } from '../public-storefront-context';
 import { PublicTableOrderDialog } from '../public-table-order-dialog';
 import { PublicTableTrackerDrawer } from '../public-table-tracker-drawer';
-import { ProductComplementsSelector } from '../product-complements-selector';
+import { StorefrontReorderCarousel } from '../storefront-reorder-carousel';
 import { PublicCustomerAccountDrawer } from '../public-customer-account-drawer';
+import { StorefrontBestSellersCarousel } from '../storefront-best-sellers-carousel';
 import { PublicStoreSeoHead, buildStoreSharePayload } from '../public-store-seo-head';
 import {
   PublicWaiterActionSheet,
@@ -86,24 +72,35 @@ import {
   type VerifiedPublicCustomer,
 } from '../public-customer-phone-auth';
 import {
+  reconcileReorderEntry,
+  saveRecentReorderEntry,
+  loadRecentReorderEntries,
+  type ReconciledReorderEntry,
+} from '../public-reorder-storage';
+import {
   CLOSED_REASON_KEY,
   getStoreOpenStatus,
   PAYMENT_METHOD_CONFIG,
   PUBLIC_STORE_MAX_WIDTH,
   getBannerDesktopAspectRatio,
+  saveStorefrontScrollPosition,
+  consumeStorefrontScrollPosition,
 } from '../public-store-helpers';
 
 // ----------------------------------------------------------------------
 
 export function PublicStorefrontView() {
   const { slug = '', tableCode = '' } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { t } = useTranslate('common');
   const cart = usePublicCart();
 
   const { store, loading, error: storeError } = usePublicStorefront(slug);
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [reorderVersion, setReorderVersion] = useState(0);
 
   // Perfil da Loja Drawer, Conta do Usuário Autenticado, Compartilhamento e Dropdown de Categorias
   const [profileOpen, setProfileOpen] = useState(false);
@@ -249,31 +246,20 @@ export function PublicStorefrontView() {
     return () => window.clearInterval(interval);
   }, [isTableMode, loadTableStatus]);
 
-  // Modal de detalhe / personalização de produto
   const muiTheme = useTheme();
   const isMobile = useMediaQuery(muiTheme.breakpoints.down('sm'));
-  const [selectedProduct, setSelectedProduct] = useState<PublicStorefrontProduct | null>(null);
-  const [qty, setQty] = useState(1);
-  const [itemNotes, setItemNotes] = useState('');
-  const [complementSelections, setComplementSelections] = useState<
-    Record<string, Record<string, number>>
-  >({});
   const [bottomNav, setBottomNav] = useState<'home' | 'orders' | 'cart'>('home');
 
-  // Slides do Lightbox para ampliação fullscreen das fotos dos produtos
-  const lightboxSlides = useMemo(
-    () =>
-      (store?.products || [])
-        .filter((p) => Boolean(p.imageUrl))
-        .map((p) => ({
-          src: p.imageUrl as string,
-          alt: p.name,
-          title: p.name,
-          description: p.description || fCurrency(p.salePrice),
-        })),
-    [store?.products]
-  );
-  const lightbox = useLightBox(lightboxSlides);
+  // Restaura posição de scroll ao voltar da tela dedicada do produto
+  useEffect(() => {
+    if (loading || !store) return;
+    const savedY = consumeStorefrontScrollPosition(location.pathname);
+    if (savedY !== null) {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: savedY, behavior: 'instant' as ScrollBehavior });
+      });
+    }
+  }, [loading, location.pathname, store]);
 
   // Refs para Scrollspy e IntersectionObserver
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -380,7 +366,7 @@ export function PublicStorefrontView() {
   // Filtragem inteligente de produtos por busca (sem acentos, multi-termo, estilo Algolia/iFood)
   const filteredProducts = useMemo(() => {
     if (!store?.products) return [];
-    const normQuery = normalizeSearchText(searchQuery);
+    const normQuery = normalizeSearchText(deferredSearchQuery);
     if (!normQuery) return store.products;
 
     const tokens = normQuery.split(/\s+/).filter(Boolean);
@@ -403,9 +389,9 @@ export function PublicStorefrontView() {
       .filter((item): item is { product: PublicStorefrontProduct; score: number } => item !== null)
       .sort((a, b) => b.score - a.score)
       .map((item) => item.product);
-  }, [store?.products, searchQuery]);
+  }, [store?.products, deferredSearchQuery]);
 
-  // Agrupamento por categorias para exibição (incluindo seção "Mais Pedidos" quando não está buscando)
+  // Agrupamento por categorias para exibição
   const groupedCategories = useMemo(() => {
     const map = new Map<string, PublicStorefrontProduct[]>();
     filteredProducts.forEach((p) => {
@@ -414,20 +400,44 @@ export function PublicStorefrontView() {
       list.push(p);
       map.set(cat, list);
     });
-    const sortedEntries = Array.from(map.entries()).sort(([catA], [catB]) =>
-      compareCategoryNames(catA, catB)
-    );
-    if (!searchQuery.trim() && hasFeaturedProducts) {
-      const featuredList = filteredProducts.filter((p) => p.featured);
-      if (featuredList.length > 0) {
-        return [
-          ['Mais Pedidos', featuredList] as [string, PublicStorefrontProduct[]],
-          ...sortedEntries,
-        ];
-      }
-    }
-    return sortedEntries;
-  }, [compareCategoryNames, filteredProducts, hasFeaturedProducts, searchQuery]);
+    return Array.from(map.entries()).sort(([catA], [catB]) => compareCategoryNames(catA, catB));
+  }, [compareCategoryNames, filteredProducts]);
+
+  // Carrossel "Mais Pedidos" (featured com fallback para primeiros 8 itens)
+  const bestSellersProducts = useMemo(() => {
+    const products = store?.products || [];
+    if (!products.length) return [];
+    const featured = products.filter((p) => p.featured);
+    return (featured.length > 0 ? featured : products).slice(0, 12);
+  }, [store?.products]);
+
+  // Histórico local "Peça novamente" reconciliado com catálogo atual
+  const reorderEntries = useMemo<ReconciledReorderEntry[]>(() => {
+    const products = store?.products || [];
+    if (!slug || !products.length) return [];
+    const saved = loadRecentReorderEntries(slug);
+    return saved
+      .map((entry) => reconcileReorderEntry(entry, products))
+      .filter((entry) => entry.validItems.length > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, store?.products, reorderVersion]);
+
+  const hasComplementsSet = useMemo(() => {
+    const set = new Set<string>();
+    (store?.complementGroups ?? []).forEach((g) => {
+      if (g.active === false || !g.options.some((o) => o.active)) return;
+      g.productIds.forEach((pid) => set.add(pid));
+    });
+    return set;
+  }, [store?.complementGroups]);
+
+  const cartQtyByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    cart.lines.forEach((line) => {
+      map.set(line.productId, (map.get(line.productId) || 0) + line.qty);
+    });
+    return map;
+  }, [cart.lines]);
 
   const storeStatus = useMemo(() => getStoreOpenStatus(store), [store]);
 
@@ -455,174 +465,51 @@ export function PublicStorefrontView() {
     return store.deliveryFee > 0 ? fCurrency(store.deliveryFee) : 'Grátis';
   }, [store]);
 
-  // Grupos de complementos ativos vinculados a um produto
-  const getProductComplementGroups = useCallback(
-    (productId: string): PublicStorefrontComplementGroup[] =>
-      (store?.complementGroups ?? [])
-        .filter(
-          (g) =>
-            g.active !== false &&
-            g.productIds.includes(productId) &&
-            g.options.some((o) => o.active)
-        )
-        .sort((a, b) => a.sortOrder - b.sortOrder),
-    [store?.complementGroups]
+  // Navega para a tela dedicada do produto (Online ou Mesa) preservando a posição do scroll
+  const handleOpenProduct = useCallback(
+    (product: PublicStorefrontProduct) => {
+      saveStorefrontScrollPosition(location.pathname);
+      const productSlug = buildProductSlug(product, store?.products);
+      const targetPath = isTableMode
+        ? paths.publicStore.tableProduct(slug, tableCode, productSlug)
+        : paths.publicStore.product(slug, productSlug);
+      navigate(targetPath);
+    },
+    [isTableMode, location.pathname, navigate, slug, store?.products, tableCode]
   );
 
-  const selectedProductGroups = useMemo(
-    () => (selectedProduct ? getProductComplementGroups(selectedProduct.id) : []),
-    [getProductComplementGroups, selectedProduct]
-  );
-
-  const complementValidationSummary = useMemo(() => {
-    let allValid = true;
-    let missingRequiredCount = 0;
-    let complementsUnitTotal = 0;
-    const selectedComplements: SelectedProductComplement[] = [];
-
-    selectedProductGroups.forEach((group) => {
-      const groupCounts = complementSelections[group.id] || {};
-      const result = validateGroupSelection(group, groupCounts);
-      if (!result.valid) {
-        allValid = false;
-        missingRequiredCount += result.missingCount;
+  // Adiciona todos os itens válidos de um pedido anterior ("Peça novamente") à sacola atual
+  const handleAddReorderToBag = useCallback(
+    (entry: ReconciledReorderEntry) => {
+      if (!store?.isOpen && !isTableMode) {
+        toast.warning('A loja está fechada no momento.');
+        return;
       }
 
-      group.options.forEach((opt) => {
-        if (!opt.active) return;
-        const optQty = Math.max(0, Math.floor(Number(groupCounts[opt.id]) || 0));
-        if (optQty <= 0) return;
-        const unitPrice = getEffectiveOptionPrice(group, opt);
-        complementsUnitTotal += unitPrice * optQty;
-        selectedComplements.push({
-          groupId: group.id,
-          groupName: group.name,
-          optionId: opt.id,
-          optionName: opt.name,
-          qty: optQty,
-          unitPrice,
-        });
+      entry.validItems.forEach((item) => {
+        cart.addLine(item.product, item.qty, item.notes, item.complements);
       });
-    });
 
-    complementsUnitTotal = Math.round(complementsUnitTotal * 100) / 100;
+      const msg =
+        entry.skippedCount > 0
+          ? `Itens adicionados à sacola (${entry.skippedCount} indisponível(is) ignorado(s)).`
+          : 'Pedido adicionado à sacola!';
 
-    return {
-      allValid,
-      missingRequiredCount,
-      complementsUnitTotal,
-      selectedComplements,
-    };
-  }, [complementSelections, selectedProductGroups]);
-
-  const finalLineTotal = useMemo(() => {
-    if (!selectedProduct) return 0;
-    return (
-      Math.round(
-        (selectedProduct.salePrice + complementValidationSummary.complementsUnitTotal) * qty * 100
-      ) / 100
-    );
-  }, [selectedProduct, complementValidationSummary.complementsUnitTotal, qty]);
-
-  // Adicionar ou editar produto selecionado no carrinho
-  const existingInCart = useMemo(
-    () =>
-      selectedProduct && selectedProductGroups.length === 0
-        ? cart.lines.find((l) => l.productId === selectedProduct.id)
-        : undefined,
-    [cart.lines, selectedProduct, selectedProductGroups.length]
-  );
-
-  const handleOpenProduct = (product: PublicStorefrontProduct) => {
-    const groups = getProductComplementGroups(product.id);
-    setSelectedProduct(product);
-    setComplementSelections({});
-    if (groups.length === 0) {
-      const existing = cart.lines.find((l) => l.productId === product.id);
-      setQty(existing ? existing.qty : 1);
-      setItemNotes(existing?.notes || '');
-    } else {
-      setQty(1);
-      setItemNotes('');
-    }
-  };
-
-  const handleChangeComplementSelection = useCallback(
-    (groupId: string, optionId: string, nextQty: number) => {
-      setComplementSelections((prev) => {
-        const currentGroup = { ...(prev[groupId] || {}) };
-        const clampedQty = Math.max(0, Math.floor(nextQty));
-        if (clampedQty <= 0) {
-          delete currentGroup[optionId];
-        } else {
-          currentGroup[optionId] = clampedQty;
-        }
-        return {
-          ...prev,
-          [groupId]: currentGroup,
-        };
+      toast.success(msg, {
+        action: {
+          label: 'Ver sacola',
+          onClick: () => {
+            if (isTableMode) {
+              setTableOrderDialogOpen(true);
+            } else {
+              navigate(paths.publicStore.checkout(slug));
+            }
+          },
+        },
       });
     },
-    []
+    [cart, isTableMode, navigate, slug, store?.isOpen]
   );
-
-  const handleSelectSingleComplement = useCallback(
-    (groupId: string, optionId: string) => {
-      const group = selectedProductGroups.find((g) => g.id === groupId);
-      setComplementSelections((prev) => {
-        const currentQty = prev[groupId]?.[optionId] || 0;
-        if (currentQty > 0 && group && !group.required) {
-          return {
-            ...prev,
-            [groupId]: {},
-          };
-        }
-        return {
-          ...prev,
-          [groupId]: { [optionId]: 1 },
-        };
-      });
-    },
-    [selectedProductGroups]
-  );
-
-  const handleConfirmAddProduct = () => {
-    if (!selectedProduct) return;
-    if (!complementValidationSummary.allValid) return;
-
-    if (selectedProductGroups.length === 0 && existingInCart) {
-      cart.updateLine(
-        existingInCart.lineKey || selectedProduct.id,
-        qty,
-        itemNotes.trim() || undefined
-      );
-      toast.success('Sacola atualizada!');
-    } else {
-      cart.addLine(
-        selectedProduct,
-        qty,
-        itemNotes.trim() || undefined,
-        complementValidationSummary.selectedComplements.length > 0
-          ? complementValidationSummary.selectedComplements
-          : undefined
-      );
-      toast.success(`${selectedProduct.name} adicionado à sacola!`);
-    }
-    setSelectedProduct(null);
-    setQty(1);
-    setItemNotes('');
-    setComplementSelections({});
-  };
-
-  const handleRemoveSelectedProduct = () => {
-    if (!selectedProduct) return;
-    cart.removeLine(existingInCart?.lineKey || selectedProduct.id);
-    toast.info(`${selectedProduct.name} removido da sacola.`);
-    setSelectedProduct(null);
-    setQty(1);
-    setItemNotes('');
-    setComplementSelections({});
-  };
 
   const isTableClosed =
     isTableMode &&
@@ -694,6 +581,22 @@ export function PublicStorefrontView() {
         // ignore storage errors
       }
       setSavedTableRequester({ firstName: data.firstName, phone: data.phone });
+
+      saveRecentReorderEntry(slug, {
+        id: result.orderId || `table-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        total: cart.subtotal,
+        items: cart.lines.map((l) => ({
+          productId: l.productId,
+          name: l.name,
+          qty: l.qty,
+          unitPrice: l.unitPrice,
+          imageUrl: l.imageUrl,
+          complements: l.complements,
+          notes: l.notes,
+        })),
+      });
+      setReorderVersion((v) => v + 1);
 
       cart.clear();
       setTableOrderDialogOpen(false);
@@ -1390,6 +1293,31 @@ export function PublicStorefrontView() {
           </Box>
         ) : (
           <Stack spacing={3.5} sx={{ mt: 1 }}>
+            {!deferredSearchQuery.trim() && (
+              <>
+                <StorefrontReorderCarousel
+                  entries={reorderEntries}
+                  onAddOrderToBag={handleAddReorderToBag}
+                />
+
+                <Box
+                  id="category-section-Mais Pedidos"
+                  data-category="Mais Pedidos"
+                  ref={(el) => {
+                    sectionRefs.current['Mais Pedidos'] = el as HTMLDivElement | null;
+                  }}
+                  sx={{ scrollMarginTop: 148 }}
+                >
+                  <StorefrontBestSellersCarousel
+                    products={bestSellersProducts}
+                    hasComplementsSet={hasComplementsSet}
+                    cartQtyByProduct={cartQtyByProduct}
+                    onSelectProduct={handleOpenProduct}
+                  />
+                </Box>
+              </>
+            )}
+
             {groupedCategories.map(([categoryName, products]) => (
               <Box
                 key={categoryName}
@@ -1398,7 +1326,11 @@ export function PublicStorefrontView() {
                 ref={(el) => {
                   sectionRefs.current[categoryName] = el as HTMLDivElement | null;
                 }}
-                sx={{ scrollMarginTop: 148 }}
+                sx={{
+                  scrollMarginTop: 148,
+                  contentVisibility: 'auto',
+                  containIntrinsicSize: '1px 320px',
+                }}
               >
                 <Typography
                   variant="subtitle1"
@@ -1417,288 +1349,16 @@ export function PublicStorefrontView() {
                     gap: 1.5,
                   }}
                 >
-                  {products.map((product) => {
-                    const productTotalQtyInCart = cart.lines
-                      .filter((l) => l.productId === product.id)
-                      .reduce((sum, l) => sum + l.qty, 0);
-                    const isInBag = productTotalQtyInCart > 0;
-                    const productGroups = getProductComplementGroups(product.id);
-                    const canOrder = store.isOpen && !isTableBlocked;
-
-                    return (
-                      <Card
-                        key={product.id}
-                        onClick={() => {
-                          if (canOrder) handleOpenProduct(product);
-                        }}
-                        sx={{
-                          p: 1.5,
-                          borderRadius: 1.5,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          justifyContent: 'space-between',
-                          cursor: canOrder ? 'pointer' : 'default',
-                          bgcolor: isInBag
-                            ? (theme) => varAlpha(theme.vars.palette.primary.mainChannel, 0.04)
-                            : 'background.paper',
-                          border: (theme) =>
-                            isInBag
-                              ? `1.5px solid ${theme.vars.palette.primary.main}`
-                              : `1px solid ${varAlpha(theme.vars.palette.grey['500Channel'], 0.12)}`,
-                          boxShadow: 'none',
-                          transition: 'transform 0.15s, box-shadow 0.15s, border-color 0.15s',
-                          '&:hover': canOrder
-                            ? {
-                                boxShadow: (theme) => theme.customShadows.z4,
-                                borderColor: 'primary.main',
-                              }
-                            : undefined,
-                        }}
-                      >
-                        <Stack direction="row" spacing={1.5} sx={{ flex: 1 }}>
-                          {/* Foto do Produto com Badges Flutuantes (clicável para Lightbox fullscreen) */}
-                          <Box
-                            onClick={
-                              product.imageUrl
-                                ? (e) => {
-                                    e.stopPropagation();
-                                    lightbox.onOpen(product.imageUrl as string);
-                                  }
-                                : undefined
-                            }
-                            role={product.imageUrl ? 'button' : undefined}
-                            tabIndex={product.imageUrl ? 0 : undefined}
-                            aria-label={
-                              product.imageUrl ? `Ampliar foto de ${product.name}` : undefined
-                            }
-                            onKeyDown={
-                              product.imageUrl
-                                ? (e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      lightbox.onOpen(product.imageUrl as string);
-                                    }
-                                  }
-                                : undefined
-                            }
-                            sx={{
-                              position: 'relative',
-                              width: 92,
-                              height: 92,
-                              borderRadius: 1.25,
-                              overflow: 'hidden',
-                              flexShrink: 0,
-                              bgcolor: 'background.neutral',
-                              cursor: product.imageUrl ? 'zoom-in' : 'default',
-                              '&:hover .zoom-hint': { opacity: 1 },
-                            }}
-                          >
-                            {product.imageUrl ? (
-                              <>
-                                <Image
-                                  src={product.imageUrl}
-                                  alt={product.name}
-                                  effect="blur"
-                                  sx={{
-                                    width: '100%',
-                                    height: '100%',
-                                    '& img': {
-                                      transition: 'transform 0.2s',
-                                      '&:hover': { transform: 'scale(1.04)' },
-                                    },
-                                  }}
-                                />
-                                <Box
-                                  className="zoom-hint"
-                                  sx={{
-                                    position: 'absolute',
-                                    right: 4,
-                                    bottom: 4,
-                                    width: 22,
-                                    height: 22,
-                                    borderRadius: '50%',
-                                    bgcolor: 'rgba(0,0,0,0.55)',
-                                    color: 'common.white',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    opacity: { xs: 0.85, sm: 0.65 },
-                                    transition: 'opacity 0.2s',
-                                    pointerEvents: 'none',
-                                  }}
-                                >
-                                  <Iconify icon="eva:expand-fill" width={13} />
-                                </Box>
-                              </>
-                            ) : (
-                              <Box
-                                sx={{
-                                  width: '100%',
-                                  height: '100%',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                }}
-                              >
-                                <Iconify
-                                  icon="solar:cup-paper-bold-duotone"
-                                  width={36}
-                                  sx={{ color: 'text.disabled' }}
-                                />
-                              </Box>
-                            )}
-
-                            <ProductImageBadges
-                              compact
-                              servingTemperature={product.servingTemperature}
-                              discountBadge={
-                                getEffectiveProductPrice({
-                                  salePrice: product.originalPrice ?? product.salePrice,
-                                  promoActive: product.promoActive,
-                                  discountType: product.discountType,
-                                  discountValue: product.discountValue,
-                                }).discountBadge
-                              }
-                            />
-                          </Box>
-
-                          {/* Detalhes do Produto */}
-                          <Box sx={{ flex: 1, minWidth: 0 }}>
-                            <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap">
-                              {product.isCombo && (
-                                <Chip
-                                  size="small"
-                                  color="primary"
-                                  label="Combo"
-                                  sx={{ height: 18, fontSize: 10, fontWeight: 700 }}
-                                />
-                              )}
-                              {product.featured && (
-                                <Chip
-                                  size="small"
-                                  color="warning"
-                                  label="Mais pedido"
-                                  sx={{ height: 18, fontSize: 10, fontWeight: 700 }}
-                                />
-                              )}
-                            </Stack>
-
-                            <Typography
-                              variant="subtitle2"
-                              sx={{
-                                fontWeight: 700,
-                                mt: product.isCombo || product.featured ? 0.5 : 0,
-                                display: '-webkit-box',
-                                WebkitLineClamp: 2,
-                                WebkitBoxOrient: 'vertical',
-                                overflow: 'hidden',
-                              }}
-                            >
-                              {getHighlightParts(product.name, searchQuery).map((part, pIdx) => (
-                                <Box
-                                  key={pIdx}
-                                  component="span"
-                                  sx={
-                                    part.highlight
-                                      ? {
-                                          color: 'primary.main',
-                                          bgcolor: (theme) =>
-                                            varAlpha(theme.vars.palette.primary.mainChannel, 0.14),
-                                          borderRadius: 0.5,
-                                          px: 0.25,
-                                        }
-                                      : undefined
-                                  }
-                                >
-                                  {part.text}
-                                </Box>
-                              ))}
-                            </Typography>
-
-                            {product.description && (
-                              <Typography
-                                variant="caption"
-                                color="text.secondary"
-                                sx={{
-                                  display: '-webkit-box',
-                                  WebkitLineClamp: 2,
-                                  WebkitBoxOrient: 'vertical',
-                                  overflow: 'hidden',
-                                  mt: 0.5,
-                                }}
-                              >
-                                {product.description}
-                              </Typography>
-                            )}
-
-                            {product.servesCount && product.servesCount > 0 && (
-                              <Typography
-                                variant="caption"
-                                color="text.disabled"
-                                sx={{ display: 'block', mt: 0.25 }}
-                              >
-                                Serve {product.servesCount}{' '}
-                                {product.servesCount === 1 ? 'pessoa' : 'pessoas'}
-                              </Typography>
-                            )}
-
-                            <Stack
-                              direction="row"
-                              spacing={0.75}
-                              alignItems="center"
-                              justifyContent="space-between"
-                              flexWrap="wrap"
-                              sx={{ mt: 1, rowGap: 0.5 }}
-                            >
-                              <Stack direction="row" spacing={0.75} alignItems="baseline">
-                                <Typography
-                                  variant="subtitle2"
-                                  color={
-                                    product.promoActive &&
-                                    product.originalPrice &&
-                                    product.originalPrice > product.salePrice
-                                      ? 'success.main'
-                                      : 'primary.main'
-                                  }
-                                  sx={{ fontWeight: 800 }}
-                                >
-                                  {productGroups.length > 0
-                                    ? `A partir de ${fCurrency(product.salePrice)}`
-                                    : fCurrency(product.salePrice)}
-                                </Typography>
-                                {product.promoActive &&
-                                  product.originalPrice &&
-                                  product.originalPrice > product.salePrice && (
-                                    <Typography
-                                      variant="caption"
-                                      sx={{ textDecoration: 'line-through', color: 'text.disabled' }}
-                                    >
-                                      {fCurrency(product.originalPrice)}
-                                    </Typography>
-                                  )}
-                              </Stack>
-
-                              {isInBag && (
-                                <Chip
-                                  size="small"
-                                  color="primary"
-                                  icon={<Iconify icon="solar:bag-check-bold" width={14} />}
-                                  label={`${productTotalQtyInCart}x na sacola`}
-                                  sx={{
-                                    height: 22,
-                                    fontSize: 11,
-                                    fontWeight: 700,
-                                    '& .MuiChip-icon': { ml: 0.5, mr: -0.25 },
-                                  }}
-                                />
-                              )}
-                            </Stack>
-                          </Box>
-                        </Stack>
-                      </Card>
-                    );
-                  })}
+                  {products.map((product) => (
+                    <StorefrontProductCard
+                      key={product.id}
+                      product={product}
+                      inCartQty={cartQtyByProduct.get(product.id) || 0}
+                      hasComplements={hasComplementsSet.has(product.id)}
+                      searchQuery={deferredSearchQuery}
+                      onSelect={handleOpenProduct}
+                    />
+                  ))}
                 </Box>
               </Box>
             ))}
@@ -1929,292 +1589,7 @@ export function PublicStorefrontView() {
         />
       )}
 
-      {/* 5. Modal de Personalização e Quantidade do Item (Fullscreen no celular) */}
-      <Dialog
-        open={Boolean(selectedProduct)}
-        onClose={() => setSelectedProduct(null)}
-        fullScreen={isMobile}
-        fullWidth
-        maxWidth={selectedProductGroups.length > 0 ? 'sm' : 'xs'}
-        PaperProps={{
-          sx: isMobile
-            ? {
-                display: 'flex',
-                flexDirection: 'column',
-                height: '100dvh',
-              }
-            : undefined,
-        }}
-      >
-        <DialogTitle
-          sx={{
-            pb: 1.5,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 1,
-            borderBottom: isMobile
-              ? (theme) => `1px solid ${theme.vars.palette.divider}`
-              : 'none',
-          }}
-        >
-          <Typography variant="h6" component="span" sx={{ fontWeight: 700 }} noWrap>
-            {selectedProduct?.name}
-          </Typography>
-          <IconButton
-            aria-label="Fechar"
-            onClick={() => setSelectedProduct(null)}
-            size="small"
-            edge="end"
-          >
-            <Iconify icon="mingcute:close-line" width={22} />
-          </IconButton>
-        </DialogTitle>
-
-        <DialogContent sx={{ flex: 1, pt: isMobile ? 2 : undefined }}>
-          {selectedProduct?.imageUrl && (
-            <Box
-              onClick={() => lightbox.onOpen(selectedProduct.imageUrl as string)}
-              role="button"
-              tabIndex={0}
-              aria-label={`Ampliar foto de ${selectedProduct.name}`}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  lightbox.onOpen(selectedProduct.imageUrl as string);
-                }
-              }}
-              sx={{
-                position: 'relative',
-                width: '100%',
-                height: isMobile ? 240 : 200,
-                borderRadius: 1.5,
-                overflow: 'hidden',
-                mb: 2,
-                cursor: 'zoom-in',
-              }}
-            >
-              <Image
-                src={selectedProduct.imageUrl}
-                alt={selectedProduct.name}
-                effect="blur"
-                sx={{
-                  width: '100%',
-                  height: '100%',
-                }}
-              />
-              <Box
-                sx={{
-                  position: 'absolute',
-                  right: 10,
-                  bottom: 10,
-                  px: 1,
-                  py: 0.5,
-                  borderRadius: 1,
-                  bgcolor: 'rgba(0,0,0,0.58)',
-                  color: 'common.white',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 0.5,
-                  typography: 'caption',
-                  fontWeight: 600,
-                }}
-              >
-                <Iconify icon="eva:expand-fill" width={14} />
-                Ampliar
-              </Box>
-              <ProductImageBadges
-                servingTemperature={selectedProduct.servingTemperature}
-                isCombo={selectedProduct.isCombo}
-                discountBadge={
-                  getEffectiveProductPrice({
-                    salePrice: selectedProduct.originalPrice ?? selectedProduct.salePrice,
-                    promoActive: selectedProduct.promoActive,
-                    discountType: selectedProduct.discountType,
-                    discountValue: selectedProduct.discountValue,
-                  }).discountBadge
-                }
-              />
-            </Box>
-          )}
-
-          {selectedProduct?.servesCount && selectedProduct.servesCount > 0 && (
-            <Chip
-              size="small"
-              variant="outlined"
-              icon={<Iconify icon="solar:users-group-rounded-bold-duotone" width={15} />}
-              label={`Serve ${selectedProduct.servesCount} ${selectedProduct.servesCount === 1 ? 'pessoa' : 'pessoas'}`}
-              sx={{ mb: 1.5 }}
-            />
-          )}
-
-          {selectedProduct?.description && (
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              {selectedProduct.description}
-            </Typography>
-          )}
-
-          {selectedProduct?.isCombo &&
-            selectedProduct.comboItems &&
-            selectedProduct.comboItems.length > 0 && (
-              <Box
-                sx={{
-                  p: 1.5,
-                  mb: 2,
-                  borderRadius: 1.25,
-                  bgcolor: 'background.neutral',
-                }}
-              >
-                <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mb: 0.75 }}>
-                  Itens inclusos neste Combo:
-                </Typography>
-                <Stack spacing={0.5}>
-                  {selectedProduct.comboItems.map((ci) => (
-                    <Typography key={ci.productId} variant="caption" color="text.secondary">
-                      • <strong>{ci.qty}x</strong> {ci.productName}
-                    </Typography>
-                  ))}
-                </Stack>
-              </Box>
-            )}
-
-          <Stack direction="row" spacing={1} alignItems="baseline" sx={{ mb: 2 }}>
-            <Typography
-              variant="h6"
-              color={
-                selectedProduct?.promoActive &&
-                selectedProduct?.originalPrice &&
-                selectedProduct.originalPrice > selectedProduct.salePrice
-                  ? 'success.main'
-                  : 'primary.main'
-              }
-              sx={{ fontWeight: 700 }}
-            >
-              {selectedProductGroups.length > 0
-                ? `A partir de ${fCurrency(selectedProduct?.salePrice || 0)}`
-                : fCurrency(selectedProduct?.salePrice || 0)}
-            </Typography>
-            {selectedProduct?.promoActive &&
-              selectedProduct?.originalPrice &&
-              selectedProduct.originalPrice > selectedProduct.salePrice && (
-                <Typography
-                  variant="body2"
-                  sx={{ textDecoration: 'line-through', color: 'text.disabled' }}
-                >
-                  {fCurrency(selectedProduct.originalPrice)}
-                </Typography>
-              )}
-          </Stack>
-
-          <Divider sx={{ my: 2 }} />
-
-          {selectedProductGroups.length > 0 && (
-            <>
-              <ProductComplementsSelector
-                groups={selectedProductGroups}
-                selections={complementSelections}
-                onChangeSelection={handleChangeComplementSelection}
-                onSelectSingle={handleSelectSingleComplement}
-              />
-              <Divider sx={{ my: 2 }} />
-            </>
-          )}
-
-          {/* Campo de Observações do Item (tamanho normal, sem small) */}
-          <TextField
-            fullWidth
-            multiline
-            rows={2}
-            label="Alguma observação?"
-            placeholder="Ex: sem açúcar, bem gelado, levar guardanapos..."
-            value={itemNotes}
-            onChange={(e) => setItemNotes(e.target.value)}
-            sx={{
-              mb: 2
-            }}
-          />
-        </DialogContent>
-
-        <DialogActions
-          sx={{
-            px: 2.5,
-            pt: 1.5,
-            pb: isMobile
-              ? typeof navigator !== 'undefined' && /iPhone/i.test(navigator.userAgent || '')
-                ? 'max(28px, calc(16px + env(safe-area-inset-bottom)))'
-                : 'calc(16px + env(safe-area-inset-bottom))'
-              : 2.5,
-            borderTop: (theme) => `1px solid ${theme.vars.palette.divider}`,
-          }}
-        >
-          <Stack spacing={1} sx={{ width: '100%' }}>
-            {!complementValidationSummary.allValid && (
-              <Typography
-                variant="caption"
-                color="warning.main"
-                sx={{ fontWeight: 600, textAlign: 'center' }}
-              >
-                {complementValidationSummary.missingRequiredCount > 0
-                  ? `Faltam ${complementValidationSummary.missingRequiredCount} ${
-                      complementValidationSummary.missingRequiredCount === 1
-                        ? 'opção obrigatória'
-                        : 'opções obrigatórias'
-                    } para adicionar.`
-                  : 'Verifique os limites de seleção dos complementos.'}
-              </Typography>
-            )}
-
-            <Stack direction="row" spacing={1.5} alignItems="center" sx={{ width: '100%' }}>
-              <IncrementerButton
-                size="medium"
-                quantity={qty}
-                onDecrease={() => setQty(Math.max(1, qty - 1))}
-                onIncrease={() => setQty(qty + 1)}
-                sx={{ height: 46, flexShrink: 0 }}
-              />
-              <Button
-                fullWidth
-                size="large"
-                variant="contained"
-                color="primary"
-                disabled={!complementValidationSummary.allValid}
-                onClick={handleConfirmAddProduct}
-                sx={{ flex: 1, height: 46, whiteSpace: 'nowrap', fontWeight: 700 }}
-              >
-                {selectedProductGroups.length === 0 && existingInCart ? 'Atualizar' : 'Adicionar'}{' '}
-                • {fCurrency(finalLineTotal)}
-              </Button>
-            </Stack>
-
-            {selectedProductGroups.length === 0 && existingInCart && (
-              <Button
-                size="small"
-                color="error"
-                variant="text"
-                onClick={handleRemoveSelectedProduct}
-                startIcon={<Iconify icon="solar:trash-bin-trash-bold" width={16} />}
-                sx={{ alignSelf: 'center', fontWeight: 600 }}
-              >
-                Remover
-              </Button>
-            )}
-          </Stack>
-        </DialogActions>
-      </Dialog>
-
-      {/* Lightbox fullscreen para ampliação de fotos dos produtos */}
-      <Lightbox
-        index={lightbox.selected}
-        slides={lightboxSlides}
-        open={lightbox.open}
-        close={lightbox.onClose}
-        disableThumbnails
-        disableSlideshow
-        disableVideo
-        disableTotal
-      />
-
-      {/* 6. Perfil da Loja Drawer (Mais Informações - Padrão Anota AI) */}
+      {/* 5. Perfil da Loja Drawer (Mais Informações - Padrão Anota AI) */}
       <Drawer
         anchor="right"
         open={profileOpen}

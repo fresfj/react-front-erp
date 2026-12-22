@@ -47,6 +47,7 @@ export function findProductBySlugOrId<T extends ProductIdentity>(
   if (byId) return byId;
 
   const normalized = slugifyText(raw);
+  if (!normalized) return null;
 
   const byExactSlug = products.find((p) => buildProductSlug(p, products) === normalized);
   if (byExactSlug) return byExactSlug;

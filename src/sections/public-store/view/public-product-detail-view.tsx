@@ -1,7 +1,7 @@
 import type { PublicStorefrontComplementGroup } from 'src/api/firestore/online-orders';
 import type { SelectedProductComplement } from 'src/sections/inventory/product/complement-rules';
 
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
@@ -94,12 +94,17 @@ export function PublicProductDetailView() {
     Record<string, Record<string, number>>
   >({});
 
+  const initializedProductIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [productSlug]);
 
   useEffect(() => {
     if (!product) return;
+    if (initializedProductIdRef.current === product.id) return;
+    initializedProductIdRef.current = product.id;
+
     if (productGroups.length === 0 && existingInCart) {
       setQty(existingInCart.qty);
       setItemNotes(existingInCart.notes || '');
@@ -198,27 +203,31 @@ export function PublicProductDetailView() {
     }
   }, [product, store?.storeName]);
 
-  const handleChangeComplement = useCallback(
+  const handleChangeSelection = useCallback(
     (groupId: string, optionId: string, nextQty: number) => {
-      const group = productGroups.find((g) => g.id === groupId);
-      if (!group) return;
-
       setComplementSelections((prev) => {
         const currentGroup = { ...(prev[groupId] || {}) };
-        if (!group.allowMultiple) {
-          if (nextQty > 0) {
-            return { ...prev, [groupId]: { [optionId]: 1 } };
-          }
-          delete currentGroup[optionId];
-          return { ...prev, [groupId]: currentGroup };
-        }
-
-        if (nextQty <= 0) {
+        const clampedQty = Math.max(0, Math.floor(nextQty));
+        if (clampedQty <= 0) {
           delete currentGroup[optionId];
         } else {
-          currentGroup[optionId] = group.allowRepeat ? nextQty : 1;
+          currentGroup[optionId] = clampedQty;
         }
         return { ...prev, [groupId]: currentGroup };
+      });
+    },
+    []
+  );
+
+  const handleSelectSingle = useCallback(
+    (groupId: string, optionId: string) => {
+      const group = productGroups.find((g) => g.id === groupId);
+      setComplementSelections((prev) => {
+        const currentQty = prev[groupId]?.[optionId] || 0;
+        if (currentQty > 0 && group && !group.required) {
+          return { ...prev, [groupId]: {} };
+        }
+        return { ...prev, [groupId]: { [optionId]: 1 } };
       });
     },
     [productGroups]
@@ -307,6 +316,7 @@ export function PublicProductDetailView() {
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', pb: 14 }}>
       {store && (
         <PublicStoreSeoHead
+          slug={slug}
           store={{
             ...store,
             storeName: `${product.name} - ${store.storeName}`,
@@ -428,7 +438,7 @@ export function PublicProductDetailView() {
               <ProductImageBadges
                 servingTemperature={product.servingTemperature}
                 isCombo={product.isCombo}
-                discountLabel={pricing.discountLabel}
+                discountBadge={pricing.discountBadge}
               />
             </Box>
           </Box>
@@ -505,7 +515,8 @@ export function PublicProductDetailView() {
                 <ProductComplementsSelector
                   groups={productGroups}
                   selections={complementSelections}
-                  onChangeOptionQty={handleChangeComplement}
+                  onChangeSelection={handleChangeSelection}
+                  onSelectSingle={handleSelectSingle}
                 />
               </>
             )}

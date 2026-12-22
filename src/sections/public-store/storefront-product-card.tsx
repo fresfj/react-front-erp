@@ -32,7 +32,7 @@ type StorefrontProductCardProps = {
 function renderHighlighted(text: string, query: string) {
   const parts = getHighlightParts(text, query);
   return parts.map((part, i) =>
-    part.match ? (
+    part.highlight ? (
       <Box
         key={i}
         component="mark"
@@ -210,10 +210,10 @@ export const StorefrontProductCard = memo(({
         >
           <StorefrontLazyImage src={product.imageUrl} alt={product.name} iconSize={30} />
           <ProductImageBadges
+            compact
             servingTemperature={product.servingTemperature}
             isCombo={product.isCombo}
-            discountLabel={pricing.discountLabel}
-            size="sm"
+            discountBadge={pricing.discountBadge}
           />
         </Box>
       </ButtonBase>

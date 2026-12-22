@@ -39,5 +39,7 @@ describe('public-product-slug', () => {
     expect(findProductBySlugOrId(products, 'acai-bombom-500ml')?.id).toBe('p-1');
     expect(findProductBySlugOrId(products, 'p-2')?.id).toBe('p-2');
     expect(findProductBySlugOrId(products, 'inexistente')).toBeNull();
+    expect(findProductBySlugOrId(products, '%E0%A4%A')).toBeNull();
+    expect(findProductBySlugOrId(products, '%%%')).toBeNull();
   });
 });

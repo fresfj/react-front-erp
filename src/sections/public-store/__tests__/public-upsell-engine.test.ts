@@ -65,9 +65,17 @@ describe('selectSmartUpsellProducts', () => {
       limit: 4,
     });
 
-    expect(['Bebidas', 'Sobremesas']).toContain(result[0].category);
+    expect(result.map((p) => p.id)).toEqual(['beb-1', 'sob-1', 'beb-2', 'acai-2']);
+  });
 
-    const bebidasCount = result.slice(0, 3).filter((p) => p.category === 'Bebidas').length;
-    expect(bebidasCount).toBeLessThanOrEqual(2);
+  it('funciona com sacola vazia excluindo complementos obrigatórios', () => {
+    const result = selectSmartUpsellProducts({
+      products: catalog,
+      cartLines: [],
+      complementGroups: groups,
+      limit: 4,
+    });
+    expect(result.map((p) => p.id)).not.toContain('acai-3');
+    expect(result).toHaveLength(4);
   });
 });

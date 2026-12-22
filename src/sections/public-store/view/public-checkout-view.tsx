@@ -45,7 +45,9 @@ import {
 import { usePublicCart } from '../public-cart-context';
 import { CheckoutSkeleton } from '../public-store-skeletons';
 import { CheckoutStepBag } from '../checkout/checkout-step-bag';
+import { saveRecentReorderEntry } from '../public-reorder-storage';
 import { usePublicStorefront } from '../public-storefront-context';
+import { selectSmartUpsellProducts } from '../public-upsell-engine';
 import { CheckoutStepPayment } from '../checkout/checkout-step-payment';
 import { CheckoutStepSummary } from '../checkout/checkout-step-summary';
 import { PublicPhoneVerifyDialog } from '../public-phone-verify-dialog';
@@ -482,26 +484,15 @@ export function PublicCheckoutView() {
     store?.deliveryArea,
   ]);
 
-  const productIdsWithRequiredComplements = useMemo(() => {
-    const set = new Set<string>();
-    (store?.complementGroups || []).forEach((g) => {
-      if (g.active === false || !g.required) return;
-      if (!g.options.some((o) => o.active)) return;
-      g.productIds.forEach((pid) => set.add(pid));
-    });
-    return set;
-  }, [store?.complementGroups]);
-
   const upsellProducts = useMemo(
     () =>
-      (store?.products || [])
-        .filter(
-          (p) =>
-            !cart.lines.some((l) => l.productId === p.id) &&
-            !productIdsWithRequiredComplements.has(p.id)
-        )
-        .slice(0, 8),
-    [cart.lines, productIdsWithRequiredComplements, store?.products]
+      selectSmartUpsellProducts({
+        products: store?.products || [],
+        cartLines: cart.lines,
+        complementGroups: store?.complementGroups || [],
+        limit: 8,
+      }),
+    [cart.lines, store?.complementGroups, store?.products]
   );
 
   const paymentLabel = useMemo(() => {
@@ -732,6 +723,21 @@ export function PublicCheckoutView() {
       } catch {
         // ignore storage error
       }
+
+      saveRecentReorderEntry(slug, {
+        id: result.orderId || `local-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        total: cart.subtotal,
+        items: cart.lines.map((l) => ({
+          productId: l.productId,
+          name: l.name,
+          qty: l.qty,
+          unitPrice: l.unitPrice,
+          imageUrl: l.imageUrl,
+          complements: l.complements,
+          notes: l.notes,
+        })),
+      });
 
       cart.clear();
       navigate(paths.publicStore.order(slug, result.orderId), {

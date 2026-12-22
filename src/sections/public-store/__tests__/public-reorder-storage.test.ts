@@ -54,6 +54,17 @@ describe('public-reorder-storage', () => {
     expect(list).toHaveLength(5);
     expect(list[0].id).toBe('ord-7');
     expect(list[4].id).toBe('ord-3');
+
+    // Deduplicação real pelo mesmo id mantendo a versão mais recente
+    saveRecentReorderEntry('super-acai', {
+      id: 'ord-7',
+      createdAt: '2026-12-22T11:00:00.000Z',
+      total: 99,
+      items: [{ productId: 'p-7', name: 'Produto 7 Atualizado', qty: 2, unitPrice: 49.5 }],
+    });
+    const deduped = loadRecentReorderEntries('super-acai');
+    expect(deduped).toHaveLength(5);
+    expect(deduped[0].total).toBe(99);
   });
 
   it('mescla pedidos sincronizados do servidor sem perder os locais', () => {

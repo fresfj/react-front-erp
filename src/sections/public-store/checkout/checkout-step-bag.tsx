@@ -15,10 +15,12 @@ import { fCurrency } from 'src/utils/format-number';
 
 import { varAlpha } from 'src/theme/styles';
 
-import { Image } from 'src/components/image';
 import { Iconify } from 'src/components/iconify';
 
 import { formatComplementsSummaryText } from 'src/sections/inventory/product/complement-rules';
+
+import { StorefrontLazyImage } from '../storefront-lazy-image';
+import { HIDDEN_SCROLLBAR_X_SX } from '../public-store-helpers';
 
 import type { PublicCartLine } from '../public-cart-context';
 
@@ -91,20 +93,7 @@ export function CheckoutStepBag({
                         `1px solid ${varAlpha(theme.vars.palette.grey['500Channel'], 0.16)}`,
                     }}
                   >
-                    {line.imageUrl ? (
-                      <Image
-                        src={line.imageUrl}
-                        alt={line.name}
-                        effect="blur"
-                        sx={{ width: '100%', height: '100%' }}
-                      />
-                    ) : (
-                      <Iconify
-                        icon="solar:bag-smile-bold-duotone"
-                        width={26}
-                        sx={{ color: 'text.disabled' }}
-                      />
-                    )}
+                    <StorefrontLazyImage src={line.imageUrl} alt={line.name} iconSize={26} />
                   </Box>
 
                   <IconButton
@@ -277,15 +266,9 @@ export function CheckoutStepBag({
 
           <Box
             sx={{
-              display: 'flex',
+              ...HIDDEN_SCROLLBAR_X_SX,
               gap: 1.5,
-              overflowX: 'auto',
-              pb: 1,
-              '&::-webkit-scrollbar': { height: 6 },
-              '&::-webkit-scrollbar-thumb': {
-                borderRadius: 3,
-                bgcolor: (theme) => varAlpha(theme.vars.palette.grey['500Channel'], 0.24),
-              },
+              pb: 0.5,
             }}
           >
             {upsellProducts.map((product) => (
@@ -293,9 +276,10 @@ export function CheckoutStepBag({
                 key={product.id}
                 onClick={() => onQuickAddProduct(product)}
                 sx={{
-                  width: 104,
-                  minWidth: 104,
+                  width: 112,
+                  minWidth: 112,
                   flexShrink: 0,
+                  scrollSnapAlign: 'start',
                   borderRadius: 1.5,
                   overflow: 'hidden',
                   textAlign: 'left',
@@ -318,26 +302,10 @@ export function CheckoutStepBag({
                     borderRadius: 1,
                     overflow: 'hidden',
                     bgcolor: 'background.neutral',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
                     mb: 0.75,
                   }}
                 >
-                  {product.imageUrl ? (
-                    <Image
-                      src={product.imageUrl}
-                      alt={product.name}
-                      effect="blur"
-                      sx={{ width: '100%', height: '100%' }}
-                    />
-                  ) : (
-                    <Iconify
-                      icon="solar:bag-smile-bold-duotone"
-                      width={28}
-                      sx={{ color: 'text.disabled' }}
-                    />
-                  )}
+                  <StorefrontLazyImage src={product.imageUrl} alt={product.name} iconSize={28} />
                 </Box>
 
                 <Typography

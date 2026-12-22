@@ -34,6 +34,7 @@ import { Iconify } from 'src/components/iconify';
 import { usePublicCart } from '../public-cart-context';
 import { OrderCardSkeleton } from '../public-store-skeletons';
 import { usePublicStorefront } from '../public-storefront-context';
+import { syncRecentReorderEntries } from '../public-reorder-storage';
 import { PublicOrdersLookupSchema } from '../public-store-validation';
 import { PublicPhoneVerifyDialog } from '../public-phone-verify-dialog';
 import { getFulfillmentLabel, OrderProgressStepper } from '../order-progress-stepper';
@@ -164,6 +165,25 @@ export function PublicOrdersView() {
           .slice(0, 5);
         setOrders(matchingOrders);
         setSearched(true);
+
+        const validForReorder = matchingOrders
+          .filter((o) => o.status !== 'cancelled' && o.status !== 'rejected' && o.items?.length > 0)
+          .map((o) => ({
+            id: o.id,
+            createdAt: o.createdAt || new Date().toISOString(),
+            total: o.total,
+            items: o.items.map((item) => ({
+              productId: item.productId,
+              name: item.productName,
+              qty: item.qty,
+              unitPrice: item.unitPrice,
+              complements: item.complements,
+              notes: item.notes,
+            })),
+          }));
+        if (validForReorder.length > 0) {
+          syncRecentReorderEntries(slug, validForReorder);
+        }
 
         if (matchingOrders.length > 0) {
           const cleanMatchedFullName =
