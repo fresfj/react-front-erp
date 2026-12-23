@@ -1,10 +1,6 @@
-import type { Sale } from 'src/api/firestore/sales';
-import type { Batch } from 'src/api/firestore/batches';
-import type { Product } from 'src/api/firestore/products';
-import type { ProcessingOrder } from 'src/api/firestore/processing-orders';
 
 import dayjs from 'dayjs';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useMemo, useState } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -29,11 +25,8 @@ import { RouterLink } from 'src/routes/components';
 import { fDateTime } from 'src/utils/format-time';
 import { fNumber, fPercent, fCurrency } from 'src/utils/format-number';
 
-import { listSales } from 'src/api/firestore/sales';
-import { listBatches } from 'src/api/firestore/batches';
+import { useTranslate } from 'src/locales';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { listProducts } from 'src/api/firestore/products';
-import { listProcessingOrders } from 'src/api/firestore/processing-orders';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -47,6 +40,7 @@ import {
   resolvePeriodBounds,
   isIsoInPeriodBounds,
   type DateFilterPreset,
+  DASHBOARD_PERIOD_PRESETS,
 } from 'src/components/period-filter';
 
 import { wasteRatio } from 'src/sections/cash/managerial-kpis';
@@ -57,7 +51,12 @@ import { AnalyticsConversionRates } from 'src/sections/overview/analytics/analyt
 import { useAuthContext } from 'src/auth/hooks';
 
 import { ErpKpiCard } from '../components/erp-kpi-card';
+import { computeBomConsumptionAndStockout } from '../bom-consumption';
 import { ErpDashboardSkeleton } from '../components/erp-dashboard-skeleton';
+import { useProductionDashboardData } from '../use-production-dashboard-data';
+import { IncompleteRecipesCard } from '../components/incomplete-recipes-card';
+import { IngredientStockoutCard } from '../components/ingredient-stockout-card';
+import { DailyIngredientConsumptionCard } from '../components/daily-ingredient-consumption-card';
 import {
   calcGrowthPercent,
   computeInventoryAlerts,
@@ -65,50 +64,25 @@ import {
   resolvePreviousPeriodBounds,
 } from '../erp-analytics';
 
+import type { ConsumptionSourceFilter } from '../bom-consumption';
+
 // ----------------------------------------------------------------------
 
 export function OverviewProductionView() {
   const { user } = useAuthContext();
   const theme = useTheme();
+  const { t } = useTranslate('common');
 
   const enterpriseId = user?.enterpriseId as string | undefined;
 
-  const [loading, setLoading] = useState(true);
-  const [preset, setPreset] = useState<DateFilterPreset>('7d');
-  const rangePicker = useDateRangePicker(dayjs().subtract(6, 'day'), dayjs());
+  const [preset, setPreset] = useState<DateFilterPreset>('30d');
+  const rangePicker = useDateRangePicker(dayjs().subtract(29, 'day'), dayjs());
+  const [sourceFilter, setSourceFilter] = useState<ConsumptionSourceFilter>('all');
+  const [targetDays, setTargetDays] = useState<number>(14);
 
-  const [orders, setOrders] = useState<ProcessingOrder[]>([]);
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [batches, setBatches] = useState<Batch[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-
-  const loadData = useCallback(async () => {
-    if (!enterpriseId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const [orderRows, saleRows, batchRows, productRows] = await Promise.all([
-        listProcessingOrders(enterpriseId),
-        listSales(enterpriseId),
-        listBatches(enterpriseId),
-        listProducts(enterpriseId),
-      ]);
-      setOrders(orderRows);
-      setSales(saleRows);
-      setBatches(batchRows);
-      setProducts(productRows);
-    } catch (error) {
-      console.error('Production dashboard load error:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [enterpriseId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const { data, loading, refreshing, lastUpdatedAt, refresh } =
+    useProductionDashboardData(enterpriseId);
+  const { orders, sales, batches, products } = data;
 
   const bounds = useMemo(
     () => resolvePeriodBounds(preset, rangePicker.startDate, rangePicker.endDate),
@@ -134,6 +108,20 @@ export function OverviewProductionView() {
   const alerts = useMemo(
     () => computeInventoryAlerts({ products, batches }),
     [batches, products]
+  );
+
+  const bomReport = useMemo(
+    () =>
+      computeBomConsumptionAndStockout({
+        products,
+        sales,
+        processingOrders: orders,
+        batches,
+        bounds,
+        sourceFilter,
+        targetDays,
+      }),
+    [batches, bounds, orders, products, sales, sourceFilter, targetDays]
   );
 
   const filteredOrders = useMemo(
@@ -284,7 +272,12 @@ export function OverviewProductionView() {
         preset={preset}
         onPresetChange={setPreset}
         rangePicker={rangePicker}
-        title="Filtro de período — Beneficiamento, Litros Processados, Rendimento e Estoque"
+        presets={DASHBOARD_PERIOD_PRESETS}
+        maxRangeDays={31}
+        onRefresh={refresh}
+        refreshing={refreshing}
+        lastUpdatedAt={lastUpdatedAt}
+        title="Filtro de período — Beneficiamento, Consumo de Insumos (BOM) e Ruptura"
       />
 
       {loading ? (
@@ -346,6 +339,100 @@ export function OverviewProductionView() {
                 categories: dailyCats,
                 series: costSeries,
               }}
+            />
+          </Grid>
+
+          {/* Faixa 1B: 3 KPIs de Fichas Técnicas (BOM) & Ruptura */}
+          <Grid xs={12} sm={6} md={4}>
+            <ErpKpiCard
+              title={t('productionBom.kpi.recipeCoverage', {
+                defaultValue: 'Cobertura de fichas (BOM)',
+              })}
+              value={
+                bomReport.summary.recipeRevenueCoveragePercent !== null
+                  ? fPercent(bomReport.summary.recipeRevenueCoveragePercent)
+                  : '—'
+              }
+              subtitle={t('productionBom.incomplete.productsCoverage', {
+                withRecipe: bomReport.summary.soldProductsWithRecipeCount,
+                total: bomReport.summary.soldProductsCount,
+                defaultValue: `${bomReport.summary.soldProductsWithRecipeCount} de ${bomReport.summary.soldProductsCount} produtos vendidos com ficha`,
+              })}
+              scope="all_channels"
+              chart={{
+                colors: [theme.palette.success.light, theme.palette.success.main],
+                categories: dailyCats,
+                series: outputSeries,
+              }}
+            />
+          </Grid>
+
+          <Grid xs={12} sm={6} md={4}>
+            <ErpKpiCard
+              title={t('productionBom.kpi.stockoutAlerts', {
+                defaultValue: 'Insumos em alerta',
+              })}
+              value={fNumber(bomReport.summary.alertCount)}
+              subtitle={t('productionBom.kpi.stockoutSub', {
+                out: bomReport.summary.outOfStockCount,
+                crit: bomReport.summary.criticalCount,
+                defaultValue: `${bomReport.summary.outOfStockCount} sem estoque · ${bomReport.summary.criticalCount} críticos`,
+              })}
+              scope="all_channels"
+              chartType="bar"
+              chart={{
+                colors: [theme.palette.error.light, theme.palette.error.main],
+                categories: dailyCats,
+                series: rawSeries,
+              }}
+            />
+          </Grid>
+
+          <Grid xs={12} sm={12} md={4}>
+            <ErpKpiCard
+              title={t('productionBom.kpi.restockCost', {
+                days: targetDays,
+                defaultValue: `Reposição estimada (${targetDays}d)`,
+              })}
+              value={fCurrency(bomReport.summary.totalRestockCost)}
+              subtitle={t('productionBom.kpi.restockSub', {
+                defaultValue: 'Sugestão de compra no horizonte',
+              })}
+              scope="all_channels"
+              chart={{
+                colors: [theme.palette.primary.light, theme.palette.primary.main],
+                categories: dailyCats,
+                series: costSeries,
+              }}
+            />
+          </Grid>
+
+          {/* Bloco BOM 1: Projeção de Ruptura & Sugestão de Compra */}
+          <Grid xs={12}>
+            <IngredientStockoutCard
+              rows={bomReport.stockoutRows}
+              countsByStatus={bomReport.countsByStatus}
+              sourceFilter={sourceFilter}
+              onChangeSourceFilter={setSourceFilter}
+              targetDays={targetDays}
+              onChangeTargetDays={setTargetDays}
+            />
+          </Grid>
+
+          {/* Bloco BOM 2: Grade de Consumo Diário + Cobertura de Fichas Incompletas */}
+          <Grid xs={12} lg={7}>
+            <DailyIngredientConsumptionCard
+              columns={bomReport.dailyColumns}
+              rows={bomReport.dailyRows}
+            />
+          </Grid>
+
+          <Grid xs={12} lg={5}>
+            <IncompleteRecipesCard
+              incompleteRecipes={bomReport.incompleteRecipes}
+              soldProductsCount={bomReport.summary.soldProductsCount}
+              soldProductsWithRecipeCount={bomReport.summary.soldProductsWithRecipeCount}
+              recipeRevenueCoveragePercent={bomReport.summary.recipeRevenueCoveragePercent}
             />
           </Grid>
 
