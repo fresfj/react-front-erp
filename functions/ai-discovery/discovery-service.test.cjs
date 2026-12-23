@@ -55,6 +55,13 @@ const {
 // ----------------------------------------------------------------------
 
 const BASE_URL = 'https://loja.exemplo.com';
+const ERROR_404_CACHE = 'public, max-age=60, s-maxage=60';
+
+function assertDiscoveryErrorHeaders(res, { statusCode, cacheControl }) {
+  assert.equal(res.statusCode, statusCode);
+  assert.equal(res.headers['X-Content-Type-Options'], 'nosniff');
+  assert.equal(res.headers['Cache-Control'], cacheControl);
+}
 
 function seed() {
   store = new Map([
@@ -85,6 +92,14 @@ function seed() {
         tradeName: 'Loja Privada',
         subscription: { planId: 'pro' },
         onlineStore: { enabled: true, slug: 'loja-privada', aiDiscoveryEnabled: false },
+      },
+    ],
+    [
+      'enterprises/ent-3',
+      {
+        tradeName: 'Loja Inativa',
+        subscription: { planId: 'pro' },
+        onlineStore: { enabled: false, slug: 'loja-inativa' },
       },
     ],
     [
@@ -195,6 +210,8 @@ for (const ext of ['txt', 'md']) {
     assert.equal(handled, true);
     assert.equal(res.statusCode, 200);
     assert.equal(res.contentType, 'text/markdown; charset=utf-8');
+    assert.equal(res.headers['X-Content-Type-Options'], 'nosniff');
+    assert.equal(res.headers['Cache-Control'], 'public, max-age=120, s-maxage=240');
     assert.match(res.body, /# Super Açaí/);
     assert.match(res.body, /productId: p1/);
   });
@@ -202,8 +219,15 @@ for (const ext of ['txt', 'md']) {
   test(`/stores/:slug/llms.${ext} returns 404 when aiDiscoveryEnabled is false`, async () => {
     const { handled, res } = await call(`/stores/loja-privada/llms.${ext}`);
     assert.equal(handled, true);
-    assert.equal(res.statusCode, 404);
     assert.equal(res.body, 'AI discovery disabled for this store');
+    assertDiscoveryErrorHeaders(res, { statusCode: 404, cacheControl: ERROR_404_CACHE });
+  });
+
+  test(`/stores/:slug/llms.${ext} returns 404 when online store is disabled`, async () => {
+    const { handled, res } = await call(`/stores/loja-inativa/llms.${ext}`);
+    assert.equal(handled, true);
+    assert.equal(res.body, 'Store not found');
+    assertDiscoveryErrorHeaders(res, { statusCode: 404, cacheControl: ERROR_404_CACHE });
   });
 }
 
@@ -217,8 +241,26 @@ test('unknown and malformed store slugs return 404', async () => {
   for (const slug of ['nao-existe', '%E0%A4%A']) {
     const { handled, res } = await call(`/stores/${slug}/llms.txt`);
     assert.equal(handled, true);
-    assert.equal(res.statusCode, 404);
     assert.equal(res.body, 'Store not found');
+    assertDiscoveryErrorHeaders(res, { statusCode: 404, cacheControl: ERROR_404_CACHE });
+  }
+});
+
+test('store route returns 503 on unexpected Firestore failure', async () => {
+  const originalLoad = onlineOrders.loadStorefrontForSlugInternal;
+  onlineOrders.loadStorefrontForSlugInternal = async () => {
+    const err = new Error('firestore outage');
+    err.code = 'internal';
+    throw err;
+  };
+
+  try {
+    const { handled, res } = await call('/stores/super-acai/llms.txt');
+    assert.equal(handled, true);
+    assert.equal(res.body, 'Service temporarily unavailable');
+    assertDiscoveryErrorHeaders(res, { statusCode: 503, cacheControl: 'no-store' });
+  } finally {
+    onlineOrders.loadStorefrontForSlugInternal = originalLoad;
   }
 });
 

@@ -1,5 +1,5 @@
 const { getFirestore } = require('firebase-admin/firestore');
-const { loadStorefrontForSlugInternal } = require('../online-orders');
+const onlineOrders = require('../online-orders');
 const {
   renderRobotsTxt,
   renderPlatformLlmsTxt,
@@ -35,6 +35,22 @@ function setDiscoveryHeaders(res, contentType, maxAge = 180, sMaxAge = 300) {
   res.set('Cache-Control', `public, max-age=${maxAge}, s-maxage=${sMaxAge}`);
   res.set('X-Content-Type-Options', 'nosniff');
   res.type(contentType);
+}
+
+function sendDiscoveryError(res, { statusCode, body }) {
+  res.set('X-Content-Type-Options', 'nosniff');
+  if (statusCode === 404) {
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=60');
+  } else if (statusCode === 503) {
+    res.set('Cache-Control', 'no-store');
+  }
+  res.status(statusCode).type('text/plain; charset=utf-8').send(body);
+}
+
+function isStoreRouteClientError(err) {
+  return (
+    err instanceof URIError || err?.code === 'not-found' || err?.code === 'invalid-argument'
+  );
 }
 
 // Retorna `true` quando a rota foi respondida; `false` deixa a resposta para o chamador.
@@ -79,11 +95,15 @@ async function handleDiscoveryRoute(req, res, subPath) {
   if (storeMatch) {
     try {
       // decodeURIComponent lança URIError em slug malformado: também vira 404.
-      const { slug, onlineStore, storefront } = await loadStorefrontForSlugInternal(
+      const { slug, onlineStore, storefront } = await onlineOrders.loadStorefrontForSlugInternal(
         decodeURIComponent(storeMatch[1])
       );
-      if (onlineStore.aiDiscoveryEnabled === false) {
-        res.status(404).type('text/plain; charset=utf-8').send('AI discovery disabled for this store');
+      if (onlineStore?.enabled !== true || onlineStore?.aiDiscoveryEnabled === false) {
+        const body =
+          onlineStore?.enabled === true && onlineStore?.aiDiscoveryEnabled === false
+            ? 'AI discovery disabled for this store'
+            : 'Store not found';
+        sendDiscoveryError(res, { statusCode: 404, body });
         return true;
       }
       const body = renderStoreLlmsTxt({ baseUrl, slug, store: storefront });
@@ -91,10 +111,12 @@ async function handleDiscoveryRoute(req, res, subPath) {
       res.status(200).send(body);
       return true;
     } catch (err) {
-      if (!(err instanceof URIError) && err?.code !== 'not-found' && err?.code !== 'invalid-argument') {
+      if (!isStoreRouteClientError(err)) {
         console.error('store llms.txt failed:', err?.message || err);
+        sendDiscoveryError(res, { statusCode: 503, body: 'Service temporarily unavailable' });
+        return true;
       }
-      res.status(404).type('text/plain; charset=utf-8').send('Store not found');
+      sendDiscoveryError(res, { statusCode: 404, body: 'Store not found' });
       return true;
     }
   }
