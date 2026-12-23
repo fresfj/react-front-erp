@@ -148,6 +148,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /walletPassRegistrations/{regId} {
+      allow read, write: if false;
+    }
+
     // NFC-e issuer tokens / CSC / A1 PFX — Admin SDK only (Cloud Functions).
     // Client must use callables (saveEnterpriseFiscalSecrets / uploadEnterpriseFiscalCert).
     match /enterprises/{enterpriseId}/secrets/{docId} {
@@ -186,6 +190,21 @@ service cloud.firestore {
       allow write: if erpHasPerm(enterpriseId, 'customers')
         || erpHasPerm(enterpriseId, 'pos')
         || erpHasPerm(enterpriseId, 'dre');
+    }
+
+    match /enterprises/{enterpriseId}/loyaltyCards/{phoneDigits} {
+      allow read: if erpHasPerm(enterpriseId, 'customers') || erpHasPerm(enterpriseId, 'pos');
+      allow write: if false;
+    }
+
+    match /enterprises/{enterpriseId}/loyaltyLedger/{entryId} {
+      allow read: if erpHasPerm(enterpriseId, 'customers') || erpHasPerm(enterpriseId, 'pos');
+      allow write: if false;
+    }
+
+    match /enterprises/{enterpriseId}/walletCampaigns/{campaignId} {
+      allow read: if erpHasPerm(enterpriseId, 'customers') || erpHasPerm(enterpriseId, 'pos');
+      allow write: if false;
     }
 
     match /enterprises/{enterpriseId}/sales/{id} {
