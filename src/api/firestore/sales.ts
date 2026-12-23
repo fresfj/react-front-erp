@@ -16,10 +16,20 @@ import {
 } from 'src/sections/cash/installments';
 
 import { issueSaleNfceCf } from './nfce';
+import { mapOrderUtm } from './online-orders';
 import { enterpriseCollection } from './paths';
 import { omitUndefined } from './omit-undefined';
 
-export type { PaymentMethod };
+import type { OrderUtmAttribution } from './online-orders';
+
+export type { PaymentMethod, OrderUtmAttribution };
+
+export type SaleOrderSource =
+  | 'online_catalog'
+  | 'table_qr'
+  | 'waiter'
+  | 'whatsapp'
+  | 'order_manager';
 
 // ----------------------------------------------------------------------
 
@@ -79,7 +89,11 @@ export type Sale = {
   surchargeAmount?: number;
   notes?: string;
   channel?: 'pos' | 'online' | 'table';
+  orderSource?: SaleOrderSource;
   onlineOrderId?: string;
+  utm?: OrderUtmAttribution;
+  couponCode?: string;
+  couponDiscount?: number;
   tableId?: string;
   tableNumber?: string;
   tableSessionId?: string;
@@ -181,7 +195,21 @@ function mapSale(id: string, data: Record<string, unknown>): Sale {
         : data.channel === 'table'
           ? 'table'
           : 'pos',
+    orderSource:
+      data.orderSource === 'online_catalog' ||
+      data.orderSource === 'table_qr' ||
+      data.orderSource === 'waiter' ||
+      data.orderSource === 'whatsapp' ||
+      data.orderSource === 'order_manager'
+        ? data.orderSource
+        : undefined,
     onlineOrderId: optStr(data.onlineOrderId),
+    utm: mapOrderUtm(data.utm),
+    couponCode: optStr(data.couponCode),
+    couponDiscount:
+      typeof data.couponDiscount === 'number' && Number.isFinite(data.couponDiscount)
+        ? Math.max(0, data.couponDiscount)
+        : undefined,
     tableId: optStr(data.tableId),
     tableNumber: optStr(data.tableNumber),
     tableSessionId: optStr(data.tableSessionId),
@@ -256,7 +284,11 @@ export type CreateSaleInput = {
   surchargeAmount?: number;
   notes?: string;
   channel?: 'pos' | 'online' | 'table';
+  orderSource?: SaleOrderSource;
   onlineOrderId?: string;
+  utm?: OrderUtmAttribution;
+  couponCode?: string;
+  couponDiscount?: number;
   tableId?: string;
   tableNumber?: string;
   tableSessionId?: string;

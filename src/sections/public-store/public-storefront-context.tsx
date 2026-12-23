@@ -13,6 +13,7 @@ import {
 
 import { getPublicStorefrontCf } from 'src/api/firestore/online-orders';
 
+import { captureUtmFromSearch } from './public-utm';
 import { createStorefrontCacheStore } from './public-storefront-cache';
 import { preloadPublicStoreImages } from './public-store-image-preloader';
 
@@ -99,6 +100,16 @@ export function usePublicStorefront(
 
   const [loading, setLoading] = useState<boolean>(() => Boolean(autoFetch && slug && !store));
   const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (!slug || typeof window === 'undefined') return;
+    captureUtmFromSearch(
+      slug,
+      window.location.search,
+      typeof document !== 'undefined' ? document.referrer : undefined,
+      window.location.hostname
+    );
+  }, [slug]);
 
   useEffect(() => {
     if (slug && initialStore && !ctx.getCached(slug)) {

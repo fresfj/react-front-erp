@@ -51,6 +51,7 @@ import { usePopover, CustomPopover } from 'src/components/custom-popover';
 import { PwaInstallButton } from 'src/components/pwa-install-button/pwa-install-button';
 import { PaymentMethodIcon, PaymentBrandLogos } from 'src/components/payment-method-icon';
 
+import { readStoredUtm } from '../public-utm';
 import { usePublicCart } from '../public-cart-context';
 import { buildProductSlug } from '../public-product-slug';
 import { StorefrontSkeleton } from '../public-store-skeletons';
@@ -570,6 +571,7 @@ export function PublicStorefrontView() {
         paymentChannel: 'on_delivery',
         notes: data.notes,
         origin: window.location.origin,
+        utm: readStoredUtm(slug),
       });
 
       try {

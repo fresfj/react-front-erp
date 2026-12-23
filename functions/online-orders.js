@@ -353,6 +353,33 @@ function resolveOnlineStoreOpen(input) {
   return { isOpen: true };
 }
 
+function sanitizeUtm(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const cleanField = (val, lower = true) => {
+    if (val == null) return undefined;
+    const str = String(val)
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 120);
+    if (!str) return undefined;
+    return lower ? str.toLowerCase() : str;
+  };
+  const out = {};
+  const source = cleanField(raw.source);
+  const medium = cleanField(raw.medium);
+  const campaign = cleanField(raw.campaign);
+  const content = cleanField(raw.content);
+  const term = cleanField(raw.term);
+  const referrer = cleanField(raw.referrer, false);
+  if (source) out.source = source;
+  if (medium) out.medium = medium;
+  if (campaign) out.campaign = campaign;
+  if (content) out.content = content;
+  if (term) out.term = term;
+  if (referrer) out.referrer = referrer;
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function buildOnlineOrderTotals(items, deliveryFee) {
   const subtotal = roundMoney(
     items.reduce((sum, item) => sum + Number(item.qty || 0) * Number(item.unitPrice || 0), 0)
@@ -962,6 +989,7 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
   }
 
   const isTableQrOrder = deliveryType === 'table';
+  const utm = sanitizeUtm(request.data?.utm);
   const docData = {
     code,
     status: isTableQrOrder ? 'accepted' : 'pending',
@@ -988,6 +1016,7 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
     subtotal,
     total,
     notes: request.data?.notes != null ? String(request.data.notes) : null,
+    ...(utm ? { utm } : {}),
     ...(scheduledForIso ? { scheduledFor: scheduledForIso } : {}),
     ...(isTableQrOrder ? { acceptedAt: timestamp, preparingAt: timestamp } : {}),
     createdAt: timestamp,
@@ -1259,7 +1288,13 @@ exports.acceptOnlineOrder = onCall(async (request) => {
     deliveryFee: Number(order.deliveryFee || 0),
     notes: order.notes || null,
     channel: 'online',
+    orderSource: order.orderSource || 'online_catalog',
     onlineOrderId: orderId,
+    ...(order.utm ? { utm: order.utm } : {}),
+    ...(order.couponCode ? { couponCode: order.couponCode } : {}),
+    ...(Number(order.couponDiscount || 0) > 0
+      ? { couponDiscount: roundMoney(Number(order.couponDiscount)) }
+      : {}),
     cashSessionId: openCash.id,
     status: 'completed',
     createdAt: timestamp,

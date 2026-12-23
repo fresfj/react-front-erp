@@ -42,6 +42,7 @@ import {
   buildAddressSearchQuery,
 } from 'src/sections/online-store/delivery-area-domain';
 
+import { readStoredUtm } from '../public-utm';
 import { usePublicCart } from '../public-cart-context';
 import { CheckoutSkeleton } from '../public-store-skeletons';
 import { CheckoutStepBag } from '../checkout/checkout-step-bag';
@@ -677,6 +678,7 @@ export function PublicCheckoutView() {
         scheduledFor: !isTableMode && scheduleMode === 'scheduled' ? scheduledFor : undefined,
         notes: finalNotes || undefined,
         origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+        utm: readStoredUtm(slug),
       });
 
       try {

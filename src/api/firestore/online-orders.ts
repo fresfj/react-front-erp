@@ -71,6 +71,15 @@ export type OnlineOrderPaymentStatus = 'awaiting_confirmation' | 'confirmed' | '
 export type OnlineOrderDeliveryType = 'pickup' | 'delivery' | 'table';
 export type OnlineOrderSource = 'online_catalog' | 'table_qr' | 'waiter' | 'whatsapp';
 
+export type OrderUtmAttribution = {
+  source?: string;
+  medium?: string;
+  campaign?: string;
+  content?: string;
+  term?: string;
+  referrer?: string;
+};
+
 export type OnlineOrder = {
   id: string;
   code: string;
@@ -109,6 +118,9 @@ export type OnlineOrder = {
   rejectedAt?: string;
   scheduledFor?: string;
   kitchenStationProgress?: Record<string, KitchenStationOrderProgress>;
+  utm?: OrderUtmAttribution;
+  couponCode?: string;
+  couponDiscount?: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -204,6 +216,7 @@ export type PlaceOnlineOrderInput = {
   notes?: string;
   scheduledFor?: string;
   origin?: string;
+  utm?: OrderUtmAttribution;
 };
 
 export type PublicCustomerLookupResult = {
@@ -253,6 +266,26 @@ export type PublicOrderTracking = {
 function optStr(val: unknown): string | undefined {
   if (val == null || val === '') return undefined;
   return String(val);
+}
+
+export function mapOrderUtm(raw: unknown): OrderUtmAttribution | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rec = raw as Record<string, unknown>;
+  const source = optStr(rec.source);
+  const medium = optStr(rec.medium);
+  const campaign = optStr(rec.campaign);
+  const content = optStr(rec.content);
+  const term = optStr(rec.term);
+  const referrer = optStr(rec.referrer);
+  if (!source && !medium && !campaign && !content && !term && !referrer) return undefined;
+  return {
+    ...(source ? { source } : {}),
+    ...(medium ? { medium } : {}),
+    ...(campaign ? { campaign } : {}),
+    ...(content ? { content } : {}),
+    ...(term ? { term } : {}),
+    ...(referrer ? { referrer } : {}),
+  };
 }
 
 function mapOnlineOrderItem(raw: Record<string, unknown>): OnlineOrderItem {
@@ -382,6 +415,12 @@ export function mapOnlineOrder(id: string, data: Record<string, unknown>): Onlin
     kitchenStationProgress:
       data.kitchenStationProgress && typeof data.kitchenStationProgress === 'object'
         ? (data.kitchenStationProgress as Record<string, KitchenStationOrderProgress>)
+        : undefined,
+    utm: mapOrderUtm(data.utm),
+    couponCode: optStr(data.couponCode),
+    couponDiscount:
+      typeof data.couponDiscount === 'number' && Number.isFinite(data.couponDiscount)
+        ? Math.max(0, data.couponDiscount)
         : undefined,
     createdAt: String(data.createdAt ?? ''),
     updatedAt: String(data.updatedAt ?? ''),
