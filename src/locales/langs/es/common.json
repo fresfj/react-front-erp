@@ -1477,5 +1477,72 @@
       "emptyNoOrdersDescription": "Ningún pedido online del período incluyó complementos pagos u opcionales.",
       "goToProducts": "Gestionar productos"
     }
+  },
+  "productionBom": {
+    "recipe": {
+      "title": "Ficha Técnica (Composición / BOM)",
+      "subheader": "Define los insumos o semielaborados consumidos por cada 1 {{unit}} vendido(a) para calcular costo y proyección de ruptura.",
+      "itemsCount": "{{count}} ingrediente(s)",
+      "emptyBadge": "Sin ficha",
+      "noCandidates": "Registra insumos (Materia Prima) u otros productos primero para armar la ficha técnica.",
+      "groupRaw": "Insumos (Materia Prima)",
+      "groupFinished": "Semielaborados / Productos",
+      "pickIngredient": "Seleccionar insumo o semielaborado",
+      "qtyPerUnit": "Cant. / ud",
+      "add": "Agregar",
+      "noUnitCost": "Sin costo unitario registrado en el insumo",
+      "theoreticalCost": "Costo teórico total de la ficha técnica",
+      "missingCostWarning": "{{count}} ingrediente(s) sin costo registrado",
+      "applyCost": "Aplicar al Precio de Costo"
+    },
+    "stockout": {
+      "title": "Proyección de Ruptura y Sugerencia de Compra",
+      "subheader": "Cobertura estimada en días según el stock actual de lotes y consumo promedio del período",
+      "sourceAll": "Todos los orígenes",
+      "sourceSales": "Ventas (Ficha Técnica)",
+      "sourceProcessing": "Beneficiamiento",
+      "horizon": "Cubrir {{days}} días",
+      "searchPlaceholder": "Buscar insumo o SKU...",
+      "tabAll": "Todos",
+      "tabOutOfStock": "Sin stock",
+      "tabCritical": "Crítico (≤ 3d)",
+      "tabWarning": "Atención (≤ 7d)",
+      "tabHealthy": "Saludable",
+      "colIngredient": "Insumo / Semielaborado",
+      "colStock": "Stock actual",
+      "colConsumed": "Consumo período",
+      "colAvgDay": "Promedio / día",
+      "colCoverage": "Cobertura",
+      "colSuggestedBuy": "Sugerencia compra",
+      "newBatch": "Ingresar lote",
+      "emptyTitle": "Ningún insumo coincide con este filtro",
+      "emptyDescription": "Registra insumos y vincula fichas técnicas a tus productos terminados para proyectar rupturas."
+    },
+    "dailyMatrix": {
+      "title": "Consumo Diario de Insumos (Día × Insumo)",
+      "subheader": "Cantidad consumida por día según el origen seleccionado (Ventas × Ficha y/o Beneficiamiento)",
+      "colIngredient": "Insumo",
+      "colTotal": "Total período",
+      "emptyTitle": "Sin consumo de insumos en el período",
+      "emptyDescription": "Vincula fichas técnicas a los productos vendidos o registra órdenes de beneficiamiento."
+    },
+    "incomplete": {
+      "title": "Cobertura de Fichas Técnicas (BOM)",
+      "subheader": "Productos terminados vendidos en el período que aún no tienen ficha técnica",
+      "revenueCoverage": "Ingresos con ficha técnica",
+      "productsCoverage": "{{withRecipe}} de {{total}} productos vendidos con ficha",
+      "allCoveredTitle": "¡100% de los productos vendidos tienen ficha técnica!",
+      "allCoveredDescription": "Todas las ventas del período ya alimentan la proyección de consumo y ruptura.",
+      "noSalesTitle": "Sin ventas de productos terminados en el período",
+      "noSalesDescription": "Cuando haya ventas en el período, verás aquí qué productos necesitan ficha técnica.",
+      "registerRecipe": "Cargar ficha"
+    },
+    "kpi": {
+      "recipeCoverage": "Cobertura de fichas (BOM)",
+      "stockoutAlerts": "Insumos en alerta",
+      "stockoutSub": "{{out}} sin stock · {{crit}} críticos",
+      "restockCost": "Reposición estimada ({{days}}d)",
+      "restockSub": "Sugerencia de compra en el horizonte"
+    }
   }
 }

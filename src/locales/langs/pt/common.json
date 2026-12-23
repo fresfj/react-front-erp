@@ -1477,5 +1477,72 @@
       "emptyNoOrdersDescription": "Nenhum pedido online do período incluiu complementos pagos ou opcionais.",
       "goToProducts": "Gerenciar produtos"
     }
+  },
+  "productionBom": {
+    "recipe": {
+      "title": "Ficha Técnica (Composição / BOM)",
+      "subheader": "Defina os insumos ou semi-acabados consumidos a cada 1 {{unit}} vendido(a) para calcular CMV e projeção de ruptura.",
+      "itemsCount": "{{count}} ingrediente(s)",
+      "emptyBadge": "Sem ficha",
+      "noCandidates": "Cadastre insumos (Matéria-Prima) ou outros produtos primeiro para montar a ficha técnica.",
+      "groupRaw": "Insumos (Matéria-Prima)",
+      "groupFinished": "Semi-acabados / Produtos",
+      "pickIngredient": "Selecionar insumo ou semi-acabado",
+      "qtyPerUnit": "Qtd / un",
+      "add": "Adicionar",
+      "noUnitCost": "Sem preço de custo cadastrado no insumo",
+      "theoreticalCost": "Custo teórico total da ficha técnica",
+      "missingCostWarning": "{{count}} ingrediente(s) sem custo cadastrado",
+      "applyCost": "Aplicar no Preço de Custo"
+    },
+    "stockout": {
+      "title": "Projeção de Ruptura & Sugestão de Compra",
+      "subheader": "Cobertura estimada em dias com base no estoque atual dos lotes e consumo médio do período",
+      "sourceAll": "Todas as origens",
+      "sourceSales": "Vendas (Ficha Técnica)",
+      "sourceProcessing": "Beneficiamento",
+      "horizon": "Cobrir {{days}} dias",
+      "searchPlaceholder": "Buscar insumo ou SKU...",
+      "tabAll": "Todos",
+      "tabOutOfStock": "Sem estoque",
+      "tabCritical": "Crítico (≤ 3d)",
+      "tabWarning": "Atenção (≤ 7d)",
+      "tabHealthy": "Confortável",
+      "colIngredient": "Insumo / Semi-acabado",
+      "colStock": "Estoque atual",
+      "colConsumed": "Consumo período",
+      "colAvgDay": "Média / dia",
+      "colCoverage": "Cobertura",
+      "colSuggestedBuy": "Sugestão compra",
+      "newBatch": "Dar entrada",
+      "emptyTitle": "Nenhum insumo encontrado para este filtro",
+      "emptyDescription": "Cadastre insumos (Matéria-Prima) e vincule fichas técnicas aos produtos acabados para projetar a ruptura."
+    },
+    "dailyMatrix": {
+      "title": "Consumo Diário de Insumos (Dia × Insumo)",
+      "subheader": "Quantidade consumida por dia conforme origem selecionada (Vendas × Ficha Técnica e/ou Beneficiamento)",
+      "colIngredient": "Insumo",
+      "colTotal": "Total período",
+      "emptyTitle": "Sem consumo de insumos registrado no período",
+      "emptyDescription": "Cadastre fichas técnicas nos produtos vendidos ou registre ordens de beneficiamento para acompanhar o consumo diário."
+    },
+    "incomplete": {
+      "title": "Cobertura de Fichas Técnicas (BOM)",
+      "subheader": "Produtos acabados vendidos no período que ainda não possuem ficha técnica cadastrada",
+      "revenueCoverage": "Receita com ficha técnica",
+      "productsCoverage": "{{withRecipe}} de {{total}} produtos vendidos com ficha",
+      "allCoveredTitle": "100% dos produtos vendidos têm ficha técnica!",
+      "allCoveredDescription": "Todas as vendas do período já estão conectadas à projeção de consumo e ruptura de insumos.",
+      "noSalesTitle": "Sem vendas de produtos acabados no período",
+      "noSalesDescription": "Assim que houver vendas no período, o painel mostrará quais itens ainda precisam de ficha técnica.",
+      "registerRecipe": "Cadastrar ficha"
+    },
+    "kpi": {
+      "recipeCoverage": "Cobertura de fichas (BOM)",
+      "stockoutAlerts": "Insumos em alerta",
+      "stockoutSub": "{{out}} sem estoque · {{crit}} críticos",
+      "restockCost": "Reposição estimada ({{days}}d)",
+      "restockSub": "Sugestão de compra no horizonte"
+    }
   }
 }

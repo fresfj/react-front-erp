@@ -1477,5 +1477,72 @@
       "emptyNoOrdersDescription": "No online orders in this period included paid or optional complements.",
       "goToProducts": "Manage products"
     }
+  },
+  "productionBom": {
+    "recipe": {
+      "title": "Bill of Materials (Recipe / BOM)",
+      "subheader": "Define raw ingredients or semi-finished items consumed per 1 {{unit}} sold to calculate COGS and stockout forecasts.",
+      "itemsCount": "{{count}} ingredient(s)",
+      "emptyBadge": "No recipe",
+      "noCandidates": "Create raw ingredients or other products first to build the recipe.",
+      "groupRaw": "Raw Ingredients",
+      "groupFinished": "Semi-finished / Products",
+      "pickIngredient": "Select ingredient or semi-finished",
+      "qtyPerUnit": "Qty / unit",
+      "add": "Add",
+      "noUnitCost": "No unit cost configured on ingredient",
+      "theoreticalCost": "Total theoretical recipe cost",
+      "missingCostWarning": "{{count}} ingredient(s) without unit cost",
+      "applyCost": "Apply to Cost Price"
+    },
+    "stockout": {
+      "title": "Stockout Forecast & Purchase Suggestion",
+      "subheader": "Estimated days of coverage based on active batch stock and average daily consumption",
+      "sourceAll": "All sources",
+      "sourceSales": "Sales (Recipe BOM)",
+      "sourceProcessing": "Processing Orders",
+      "horizon": "Cover {{days}} days",
+      "searchPlaceholder": "Search ingredient or SKU...",
+      "tabAll": "All",
+      "tabOutOfStock": "Out of stock",
+      "tabCritical": "Critical (≤ 3d)",
+      "tabWarning": "Warning (≤ 7d)",
+      "tabHealthy": "Healthy",
+      "colIngredient": "Ingredient / Semi-finished",
+      "colStock": "Current stock",
+      "colConsumed": "Period consumption",
+      "colAvgDay": "Avg / day",
+      "colCoverage": "Coverage",
+      "colSuggestedBuy": "Suggested buy",
+      "newBatch": "Add batch",
+      "emptyTitle": "No ingredients match this filter",
+      "emptyDescription": "Create raw ingredients and link recipes to finished products to forecast stockouts."
+    },
+    "dailyMatrix": {
+      "title": "Daily Ingredient Consumption (Day × Ingredient)",
+      "subheader": "Daily consumed quantity according to the selected source (Sales BOM and/or Processing)",
+      "colIngredient": "Ingredient",
+      "colTotal": "Period total",
+      "emptyTitle": "No ingredient consumption in this period",
+      "emptyDescription": "Link recipes to sold products or record processing orders to track daily consumption."
+    },
+    "incomplete": {
+      "title": "Recipe Coverage (BOM)",
+      "subheader": "Finished products sold in this period that still lack a recipe",
+      "revenueCoverage": "Revenue with recipe",
+      "productsCoverage": "{{withRecipe}} of {{total}} sold products have a recipe",
+      "allCoveredTitle": "100% of sold products have a recipe!",
+      "allCoveredDescription": "All sales in this period are connected to ingredient consumption and stockout forecasting.",
+      "noSalesTitle": "No finished product sales in this period",
+      "noSalesDescription": "Once sales occur in this period, this card will highlight products missing a recipe.",
+      "registerRecipe": "Add recipe"
+    },
+    "kpi": {
+      "recipeCoverage": "Recipe coverage (BOM)",
+      "stockoutAlerts": "Ingredients at risk",
+      "stockoutSub": "{{out}} out of stock · {{crit}} critical",
+      "restockCost": "Estimated restock ({{days}}d)",
+      "restockSub": "Purchase suggestion for horizon"
+    }
   }
 }
