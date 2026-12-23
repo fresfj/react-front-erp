@@ -902,6 +902,23 @@
       "googleReviewUrl": "Google Business Review Link",
       "paymentMethods": "Pay on delivery methods",
       "openingHours": "Opening hours"
+    },
+    "aiDiscovery": {
+      "title": "AI Discovery & Agent Ordering (MCP)",
+      "subheader": "Let AI assistants (ChatGPT, Claude, Perplexity) read your menu and build orders safely",
+      "enabledLabel": "Publish menu for AI Assistants (llms.txt & Markdown)",
+      "enabledHint": "Exposes your catalog, prices, and hours in structured format for AI search and agents.",
+      "mcpLabel": "Allow order creation via AI Agents (MCP)",
+      "mcpHint": "Lets agents create order drafts over MCP for customers to review and confirm in 1 click.",
+      "llmsUrlLabel": "AI menu URL (llms.txt)",
+      "mcpUrlLabel": "Platform MCP endpoint",
+      "copyUrl": "Copy URL",
+      "urlCopied": "URL copied to clipboard",
+      "copyError": "Could not copy URL",
+      "openPreview": "Open AI menu",
+      "openPreviewMarkdown": "Open Markdown preview",
+      "draftBanner": "Order pre-built by AI Assistant — review before confirming",
+      "aiAgentBadge": "AI Agent"
     }
   },
   "inventory": {

@@ -82,6 +82,8 @@ export type OnlineStoreConfig = {
   minOrderAmount?: number;
   deliveryArea?: DeliveryAreaConfig;
   loyalty?: OnlineStoreLoyaltyConfig;
+  aiDiscoveryEnabled?: boolean;
+  mcpOrderingEnabled?: boolean;
 };
 
 /** Tema / layout da empresa (Settings Minimals por tenant). */
@@ -279,6 +281,8 @@ function mapOnlineStore(raw: unknown): OnlineStoreConfig | undefined {
     minOrderAmount: Number(data.minOrderAmount || 0),
     deliveryArea: mapDeliveryArea(data.deliveryArea),
     loyalty: mapLoyaltyConfig(data.loyalty),
+    aiDiscoveryEnabled: data.aiDiscoveryEnabled !== false,
+    mcpOrderingEnabled: data.mcpOrderingEnabled !== false,
   };
 }
 

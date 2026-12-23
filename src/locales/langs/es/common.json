@@ -902,6 +902,23 @@
       "googleReviewUrl": "Enlace de Reseñas (Google My Business)",
       "paymentMethods": "Pago en la entrega",
       "openingHours": "Horario de funcionamiento"
+    },
+    "aiDiscovery": {
+      "title": "Descubrimiento por IA y Pedidos vía Agentes (MCP)",
+      "subheader": "Permite que asistentes de IA (ChatGPT, Claude, Perplexity) lean tu menú y armen pedidos de forma segura",
+      "enabledLabel": "Publicar menú para Asistentes de IA (llms.txt y Markdown)",
+      "enabledHint": "Expone catálogo, precios y horarios en formato estructurado para búsqueda y agentes de IA.",
+      "mcpLabel": "Permitir armado de pedidos vía Agentes de IA (MCP)",
+      "mcpHint": "Permite que agentes creen borradores de pedido vía MCP para que el cliente revise y confirme en 1 clic.",
+      "llmsUrlLabel": "URL del menú IA (llms.txt)",
+      "mcpUrlLabel": "Endpoint MCP de la plataforma",
+      "copyUrl": "Copiar URL",
+      "urlCopied": "URL copiada al portapapeles",
+      "copyError": "No se pudo copiar la URL",
+      "openPreview": "Abrir menú IA",
+      "openPreviewMarkdown": "Abrir vista previa Markdown",
+      "draftBanner": "Pedido prearmado por el Asistente IA — revísalo antes de confirmar",
+      "aiAgentBadge": "Agente IA"
     }
   },
   "inventory": {

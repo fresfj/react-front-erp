@@ -902,6 +902,23 @@
       "googleReviewUrl": "Link de Avaliação (Google Meu Negócio)",
       "paymentMethods": "Pagamento na entrega",
       "openingHours": "Horário de funcionamento"
+    },
+    "aiDiscovery": {
+      "title": "Descoberta por IA & Pedidos via Agentes (MCP)",
+      "subheader": "Permita que assistentes de IA (ChatGPT, Claude, Perplexity) leiam seu cardápio e montem pedidos com segurança",
+      "enabledLabel": "Publicar cardápio para Assistentes de IA (llms.txt e Markdown)",
+      "enabledHint": "Expõe catálogo, preços e horários em formato estruturado para busca e agentes de IA.",
+      "mcpLabel": "Permitir montagem de pedidos via Agentes de IA (MCP)",
+      "mcpHint": "Permite que agentes criem rascunhos de pedido via protocolo MCP para o cliente revisar e confirmar em 1 clique.",
+      "llmsUrlLabel": "URL do cardápio IA (llms.txt)",
+      "mcpUrlLabel": "Endpoint MCP da plataforma",
+      "copyUrl": "Copiar URL",
+      "urlCopied": "URL copiada para a área de transferência",
+      "copyError": "Não foi possível copiar a URL",
+      "openPreview": "Abrir cardápio IA",
+      "openPreviewMarkdown": "Abrir preview Markdown",
+      "draftBanner": "Pedido pré-montado pelo Assistente IA — revise antes de confirmar",
+      "aiAgentBadge": "Agente IA"
     }
   },
   "inventory": {

@@ -15,6 +15,7 @@ import Slider from '@mui/material/Slider';
 import Divider from '@mui/material/Divider';
 import Collapse from '@mui/material/Collapse';
 import MenuItem from '@mui/material/MenuItem';
+import TextField from '@mui/material/TextField';
 import CardHeader from '@mui/material/CardHeader';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
@@ -90,6 +91,8 @@ const OnlineStoreSchema = zod.object({
     .default('discount_fixed'),
   loyaltyRewardValue: zod.coerce.number().min(0).default(0),
   loyaltyRewardDescription: zod.string().max(240).optional().or(zod.literal('')),
+  aiDiscoveryEnabled: zod.boolean().default(true),
+  mcpOrderingEnabled: zod.boolean().default(true),
 });
 
 type OnlineStoreSchemaType = zod.infer<typeof OnlineStoreSchema>;
@@ -149,6 +152,8 @@ function mapEnterpriseToForm(enterprise: Enterprise | null): OnlineStoreSchemaTy
     loyaltyRewardType: store?.loyalty?.rewardType ?? 'discount_fixed',
     loyaltyRewardValue: store?.loyalty?.rewardValue ?? 0,
     loyaltyRewardDescription: store?.loyalty?.rewardDescription || '',
+    aiDiscoveryEnabled: store?.aiDiscoveryEnabled !== false,
+    mcpOrderingEnabled: store?.mcpOrderingEnabled !== false,
   };
 }
 
@@ -167,6 +172,7 @@ export function AccountOnlineStoreForm() {
   const openBranding = useBoolean(true);
   const openSettings = useBoolean(true);
   const openLoyalty = useBoolean(true);
+  const openAiDiscovery = useBoolean(true);
 
   const canEdit =
     Boolean(user?.platformAdmin) || user?.role === 'admin' || user?.role === 'gestor';
@@ -252,10 +258,15 @@ export function AccountOnlineStoreForm() {
     return undefined;
   }, [logoValue]);
 
+  const normalizedSlug = normalizeStoreSlug(slug || '');
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const publicUrl =
-    typeof window !== 'undefined' && slug
-      ? `${window.location.origin}/p/${normalizeStoreSlug(slug)}`
-      : `/p/${normalizeStoreSlug(slug || '')}`;
+    origin && normalizedSlug ? `${origin}/p/${normalizedSlug}` : `/p/${normalizedSlug}`;
+  const llmsTxtUrl =
+    origin && normalizedSlug
+      ? `${origin}/p/${normalizedSlug}/llms.txt`
+      : `/p/${normalizedSlug}/llms.txt`;
+  const mcpEndpointUrl = origin ? `${origin}/mcp` : '/mcp';
 
   const onSubmit = handleSubmit(async (data) => {
     if (!enterpriseId || !canEdit) return;
@@ -323,6 +334,8 @@ export function AccountOnlineStoreForm() {
           rewardValue: data.loyaltyRewardType === 'free_product' ? 0 : data.loyaltyRewardValue ?? 0,
           rewardDescription: data.loyaltyRewardDescription?.trim() || undefined,
         },
+        aiDiscoveryEnabled: data.aiDiscoveryEnabled,
+        mcpOrderingEnabled: data.mcpOrderingEnabled,
       };
       await upsertOnlineStoreConfigCf(enterpriseId, config);
       toast.success(t('onlineStore.saveSuccess'));
@@ -342,6 +355,20 @@ export function AccountOnlineStoreForm() {
     } catch {
       toast.error(t('onlineStore.saveError'));
     }
+  };
+
+  const handleCopyUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(t('onlineStore.aiDiscovery.urlCopied'));
+    } catch {
+      toast.error(t('onlineStore.aiDiscovery.copyError'));
+    }
+  };
+
+  const handleOpenAiPreview = () => {
+    if (!normalizedSlug || typeof window === 'undefined') return;
+    window.open(llmsTxtUrl, '_blank', 'noopener,noreferrer');
   };
 
   if (loading) {
@@ -1252,6 +1279,106 @@ export function AccountOnlineStoreForm() {
                   />
                 </>
               )}
+            </Stack>
+          </Collapse>
+        </Card>
+
+        {/* Descoberta por IA & Pedidos via Agentes (MCP) */}
+        <Card>
+          <CardHeader
+            title={t('onlineStore.aiDiscovery.title')}
+            subheader={t('onlineStore.aiDiscovery.subheader')}
+            action={
+              <IconButton onClick={openAiDiscovery.onToggle}>
+                <Iconify
+                  icon={
+                    openAiDiscovery.value
+                      ? 'eva:arrow-ios-upward-fill'
+                      : 'eva:arrow-ios-downward-fill'
+                  }
+                />
+              </IconButton>
+            }
+            sx={{ mb: 2 }}
+          />
+          <Collapse in={openAiDiscovery.value}>
+            <Divider />
+            <Stack spacing={2.5} sx={{ p: 3 }}>
+              <Box>
+                <Field.Switch
+                  name="aiDiscoveryEnabled"
+                  label={t('onlineStore.aiDiscovery.enabledLabel')}
+                  disabled={!canEdit}
+                />
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                  {t('onlineStore.aiDiscovery.enabledHint')}
+                </Typography>
+              </Box>
+
+              <Box>
+                <Field.Switch
+                  name="mcpOrderingEnabled"
+                  label={t('onlineStore.aiDiscovery.mcpLabel')}
+                  disabled={!canEdit}
+                />
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                  {t('onlineStore.aiDiscovery.mcpHint')}
+                </Typography>
+              </Box>
+
+              <Divider sx={{ borderStyle: 'dashed' }} />
+
+              <Stack spacing={2}>
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label={t('onlineStore.aiDiscovery.llmsUrlLabel')}
+                    value={llmsTxtUrl}
+                    InputProps={{ readOnly: true }}
+                  />
+                  <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<Iconify icon="solar:copy-bold" width={16} />}
+                      onClick={() => handleCopyUrl(llmsTxtUrl)}
+                      disabled={!normalizedSlug}
+                    >
+                      {t('onlineStore.aiDiscovery.copyUrl')}
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="soft"
+                      color="primary"
+                      startIcon={<Iconify icon="eva:external-link-fill" width={16} />}
+                      onClick={handleOpenAiPreview}
+                      disabled={!normalizedSlug}
+                    >
+                      {t('onlineStore.aiDiscovery.openPreview')}
+                    </Button>
+                  </Stack>
+                </Stack>
+
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label={t('onlineStore.aiDiscovery.mcpUrlLabel')}
+                    value={mcpEndpointUrl}
+                    InputProps={{ readOnly: true }}
+                  />
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<Iconify icon="solar:copy-bold" width={16} />}
+                    onClick={() => handleCopyUrl(mcpEndpointUrl)}
+                    sx={{ flexShrink: 0 }}
+                  >
+                    {t('onlineStore.aiDiscovery.copyUrl')}
+                  </Button>
+                </Stack>
+              </Stack>
             </Stack>
           </Collapse>
         </Card>
