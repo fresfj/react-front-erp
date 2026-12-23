@@ -13,12 +13,15 @@ import { varAlpha, stylesMode } from 'src/theme/styles';
 import { Iconify } from 'src/components/iconify';
 import { Chart, useChart } from 'src/components/chart';
 
+import { ScopeChip, type DashboardScope } from './scope-chip';
+
 // ----------------------------------------------------------------------
 
 type Props = CardProps & {
   title: string;
   value: string;
   subtitle?: string;
+  scope?: DashboardScope;
   percent?: number | null;
   percentLabel?: string;
   chartType?: 'line' | 'bar';
@@ -34,6 +37,7 @@ export function ErpKpiCard({
   title,
   value,
   subtitle,
+  scope,
   percent,
   percentLabel = 'vs período anterior',
   chartType = 'line',
@@ -114,19 +118,22 @@ export function ErpKpiCard({
           height: 1,
         }}
       >
-        <Tooltip title={title} placement="top-start">
-          <Box
-            sx={{
-              typography: 'subtitle2',
-              color: 'text.secondary',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {title}
-          </Box>
-        </Tooltip>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+          <Tooltip title={title} placement="top-start">
+            <Box
+              sx={{
+                typography: 'subtitle2',
+                color: 'text.secondary',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {title}
+            </Box>
+          </Tooltip>
+          {scope && <ScopeChip scope={scope} sx={{ flexShrink: 0 }} />}
+        </Box>
 
         <Box
           sx={{
