@@ -304,3 +304,48 @@ test('publicStoreShareMeta renders Menu JSON-LD and the llms.txt alternate link'
   assert.equal(jsonLd.hasMenu.hasMenuSection[0].hasMenuItem[0].name, 'Açaí </script> 500ml');
   assert.equal(jsonLd.potentialAction['@type'], 'OrderAction');
 });
+
+test('publicStoreShareMeta omits llms.txt alternate link when AI discovery is opted out or store is disabled', async () => {
+  for (const patch of [{ aiDiscoveryEnabled: false }, { enabled: false }]) {
+    seed();
+    Object.assign(store.get('enterprises/ent-1').onlineStore, patch);
+    let html = '';
+    const res = {
+      set: () => res,
+      status: () => res,
+      type: () => res,
+      setHeader: () => res,
+      getHeader: () => undefined,
+      on: () => res,
+      send: (body) => {
+        html = body;
+        return res;
+      },
+    };
+    await onlineOrders.publicStoreShareMeta(
+      { method: 'GET', headers: {}, path: '/p/super-acai', query: {}, hostname: 'loja.exemplo.com' },
+      res
+    );
+    assert.doesNotMatch(html, /rel="alternate" type="text\/markdown"/);
+  }
+});
+
+test('placeOnlineOrder binds normalized sessionPhoneDigits when confirming an anonymous draft', async () => {
+  seed();
+  store.set('onlineOrderDrafts/d-anon', { enterpriseId: 'ent-1', status: 'pending' });
+  await onlineOrders.placeOnlineOrder.run({
+    data: { ...ORDER_DATA, customerPhone: '+55 (91) 98888-7777', draftId: 'd-anon' },
+  });
+  assert.equal(store.get('onlineOrderDrafts/d-anon').sessionPhoneDigits, '91988887777');
+
+  seed();
+  store.set('onlineOrderDrafts/d-bound', {
+    enterpriseId: 'ent-1',
+    status: 'pending',
+    sessionPhoneDigits: '11999990000',
+  });
+  await onlineOrders.placeOnlineOrder.run({
+    data: { ...ORDER_DATA, customerPhone: '+55 (91) 98888-7777', draftId: 'd-bound' },
+  });
+  assert.equal(store.get('onlineOrderDrafts/d-bound').sessionPhoneDigits, '11999990000');
+});

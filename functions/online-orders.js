@@ -1052,15 +1052,31 @@ async function placeOnlineOrderInternal(data, options = {}) {
   } else if (draftRef) {
     // Reconfere o rascunho na mesma transação do pedido: o chat pode tê-lo confirmado nesse meio-tempo.
     await db().runTransaction(async (tx) => {
-      const ownsDraft = assertDraftNotConfirmed(await tx.get(draftRef), ctx.enterpriseId);
+      const draftSnap = await tx.get(draftRef);
+      const ownsDraft = assertDraftNotConfirmed(draftSnap, ctx.enterpriseId);
       tx.set(ref, docData);
       if (ownsDraft) {
-        tx.update(draftRef, {
+        const draftData = draftSnap.data() || {};
+        const draftUpdate = {
           status: 'confirmed',
           confirmedOrderId: ref.id,
           confirmedOrderCode: code,
           updatedAt: timestamp,
-        });
+        };
+        if (!draftData.sessionPhoneDigits) {
+          const rawDigits = String(docData.customerPhoneDigits || linkedCustomerPhone || '').replace(
+            /\D/g,
+            ''
+          );
+          const normalizedPhone =
+            rawDigits.startsWith('55') && (rawDigits.length === 12 || rawDigits.length === 13)
+              ? rawDigits.slice(2)
+              : rawDigits;
+          if (normalizedPhone) {
+            draftUpdate.sessionPhoneDigits = normalizedPhone;
+          }
+        }
+        tx.update(draftRef, draftUpdate);
       }
     });
   } else {
@@ -2067,6 +2083,10 @@ exports.publicStoreShareMeta = onRequest({ cors: true }, async (req, res) => {
     });
 
     const title = `${storeName} — Cardápio Online e Delivery`;
+    const aiAlternateLink =
+      store.enabled === true && store.aiDiscoveryEnabled !== false
+        ? `\n  <link rel="alternate" type="text/markdown" href="${escapeHtmlAttr(canonicalUrl)}/llms.txt" title="Cardápio estruturado para IA" />`
+        : '';
     const html = `<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -2075,8 +2095,7 @@ exports.publicStoreShareMeta = onRequest({ cors: true }, async (req, res) => {
   <title>${escapeHtmlAttr(title)}</title>
   <meta name="description" content="${escapeHtmlAttr(description)}" />
   <meta name="robots" content="index, follow" />
-  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />
-  <link rel="alternate" type="text/markdown" href="${escapeHtmlAttr(canonicalUrl)}/llms.txt" title="Cardápio estruturado para IA" />
+  <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />${aiAlternateLink}
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="pt_BR" />
   <meta property="og:site_name" content="${escapeHtmlAttr(storeName)}" />

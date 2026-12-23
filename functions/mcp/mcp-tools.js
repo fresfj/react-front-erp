@@ -297,6 +297,21 @@ function createMcpRegistry({ db, baseUrl, clientIp }) {
 
   async function requireDiscoverableIndex(slug) {
     const store = await requireStoreIndex(slug);
+    if (store.enabled === undefined) {
+      const entSnap = await db.doc(`enterprises/${store.enterpriseId}`).get();
+      const entData = entSnap?.exists ? entSnap.data() : null;
+      const onlineStore = entData?.onlineStore || {};
+      assertDiscoverable({
+        enabled: onlineStore.enabled,
+        aiDiscoveryEnabled: onlineStore.aiDiscoveryEnabled,
+      });
+      return {
+        ...store,
+        enabled: onlineStore.enabled === true,
+        aiDiscoveryEnabled: onlineStore.aiDiscoveryEnabled !== false,
+        storeName: String(entData?.tradeName || entData?.name || store.slug),
+      };
+    }
     assertDiscoverable(store);
     return store;
   }

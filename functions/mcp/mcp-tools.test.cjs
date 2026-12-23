@@ -483,3 +483,48 @@ test('index.js exports the gateway and routes getOnlineOrderDraft through erpAct
   });
   assert.equal(hydrated.draftId, draftId);
 });
+
+test('legacy publicStoreIndex doc falls back to enterprise onlineStore flags and storeName', async () => {
+  // Legacy index doc containing only { enterpriseId, updatedAt }
+  store.set('publicStoreIndex/legacy-ok', { enterpriseId: 'ent-legacy-ok', updatedAt: '2026-01-01' });
+  store.set('enterprises/ent-legacy-ok', {
+    tradeName: 'Açaí Raiz',
+    onlineStore: { enabled: true },
+  });
+
+  store.set('publicStoreIndex/legacy-disabled', {
+    enterpriseId: 'ent-legacy-disabled',
+    updatedAt: '2026-01-01',
+  });
+  store.set('enterprises/ent-legacy-disabled', {
+    tradeName: 'Loja Desativada',
+    onlineStore: { enabled: false },
+  });
+
+  store.set('publicStoreIndex/legacy-optout', {
+    enterpriseId: 'ent-legacy-optout',
+    updatedAt: '2026-01-01',
+  });
+  store.set('enterprises/ent-legacy-optout', {
+    tradeName: 'Loja Privada',
+    onlineStore: { enabled: true, aiDiscoveryEnabled: false },
+  });
+
+  const ok = await call('request_customer_otp', { slug: 'legacy-ok', customerPhone: PHONE });
+  assert.equal(ok.channel, 'whatsapp');
+  assert.ok(ok.challengeId);
+  assert.equal(sentMessages.length, 1);
+  assert.match(sentMessages[0].text, /Açaí Raiz/);
+
+  const disabled = await call('request_customer_otp', {
+    slug: 'legacy-disabled',
+    customerPhone: PHONE,
+  });
+  assertSemanticError(disabled, 'store_not_found');
+
+  const optout = await call('request_customer_otp', {
+    slug: 'legacy-optout',
+    customerPhone: PHONE,
+  });
+  assertSemanticError(optout, 'ai_discovery_disabled');
+});
