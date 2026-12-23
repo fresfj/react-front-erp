@@ -13,6 +13,14 @@ const {
   buildPublicStoreIndexSummary,
   buildStoreMenuJsonLd,
 } = require('./online-orders-domain');
+const { normalizeBrPhoneDigits } = require('./mcp/mcp-auth-otp');
+const {
+  earnLoyaltyForOrder,
+  redeemLoyaltyReward,
+  reverseLoyaltyForOrder,
+  computeLoyaltyRewardDiscount,
+} = require('./wallet/loyalty-ledger');
+const { loadPlatformWalletSecrets } = require('./wallet/wallet-secrets');
 
 // ----------------------------------------------------------------------
 
@@ -117,6 +125,9 @@ function sanitizeDeliveryArea(raw) {
   return out;
 }
 
+const DEFAULT_WALLET_CARD_COLOR = '#00A76F';
+const WALLET_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
 function sanitizeLoyaltyConfig(raw) {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -126,6 +137,9 @@ function sanitizeLoyaltyConfig(raw) {
       minOrderValue: 0,
       rewardType: 'discount_fixed',
       rewardValue: 0,
+      walletPassEnabled: true,
+      walletCardColor: DEFAULT_WALLET_CARD_COLOR,
+      walletProximityMessage: '',
     };
   }
   const allowedTypes = ['discount_fixed', 'discount_percent', 'free_product'];
@@ -136,6 +150,13 @@ function sanitizeLoyaltyConfig(raw) {
   const rewardValue = Math.max(0, roundMoney(Number(raw.rewardValue) || 0));
   const rewardDescription =
     raw.rewardDescription != null ? String(raw.rewardDescription).trim().slice(0, 240) : '';
+  const walletPassEnabled = raw.walletPassEnabled !== false;
+  const rawColor = typeof raw.walletCardColor === 'string' ? raw.walletCardColor.trim() : '';
+  const walletCardColor = WALLET_HEX_COLOR_RE.test(rawColor) ? rawColor : DEFAULT_WALLET_CARD_COLOR;
+  const walletProximityMessage =
+    raw.walletProximityMessage != null
+      ? String(raw.walletProximityMessage).trim().slice(0, 120)
+      : '';
   const out = {
     enabled: raw.enabled === true,
     stampsGoal,
@@ -143,11 +164,293 @@ function sanitizeLoyaltyConfig(raw) {
     minOrderValue,
     rewardType,
     rewardValue,
+    walletPassEnabled,
+    walletCardColor,
+    walletProximityMessage,
   };
   if (rewardDescription) {
     out.rewardDescription = rewardDescription;
   }
   return out;
+}
+
+// Optional wallet push sync hook (wired cleanly by wallet-provider in Task 6).
+let _walletPassSyncHook = null;
+
+function setWalletPassSyncHook(fn) {
+  _walletPassSyncHook = typeof fn === 'function' ? fn : null;
+}
+
+async function notifyWalletPassSync({
+  firestore,
+  enterpriseId,
+  enterprise,
+  card,
+  alertMessage,
+  onCardSynced,
+}) {
+  const hook = typeof onCardSynced === 'function' ? onCardSynced : _walletPassSyncHook;
+  if (!hook || !card) return;
+  try {
+    await hook({
+      db: firestore,
+      enterpriseId,
+      enterprise,
+      card,
+      alertMessage: alertMessage || '',
+    });
+  } catch (syncErr) {
+    console.warn('wallet pass sync skipped:', syncErr?.message || syncErr);
+  }
+}
+
+async function processLoyaltyOnOrderAccept({
+  firestore = db(),
+  enterpriseId,
+  enterprise,
+  orderId,
+  order,
+  actorUid = '',
+  onCardSynced = null,
+}) {
+  try {
+    const storeConfig = enterprise?.onlineStore || {};
+    const loyaltyConfig = sanitizeLoyaltyConfig(storeConfig.loyalty);
+    const rawPhone = order?.customerPhoneDigits || order?.customerPhone || '';
+    if (loyaltyConfig.enabled !== true) {
+      return { ok: true, skipped: true, reason: 'loyalty_disabled' };
+    }
+    if (!rawPhone) {
+      return { ok: true, skipped: true, reason: 'missing_phone' };
+    }
+
+    const secrets = await loadPlatformWalletSecrets(firestore);
+    const storeName = String(
+      storeConfig.storeName || enterprise?.tradeName || enterprise?.name || ''
+    ).trim();
+
+    const result = await earnLoyaltyForOrder({
+      db: firestore,
+      enterpriseId,
+      phoneDigits: rawPhone,
+      customerName: order?.customerName || '',
+      sourceType: 'online_order',
+      sourceId: orderId,
+      orderTotal: Number(order?.total || 0),
+      loyaltyConfig,
+      storeName,
+      hmacSecret: secrets.qrHmacSecret,
+      issuerId: secrets.google?.issuerId || '',
+      actorUid,
+    });
+
+    if (result?.ok && !result.skipped && !result.alreadyProcessed && result.card) {
+      await notifyWalletPassSync({
+        firestore,
+        enterpriseId,
+        enterprise,
+        card: result.card,
+        alertMessage: result.alertMessage,
+        onCardSynced,
+      });
+    }
+
+    return result;
+  } catch (err) {
+    console.error('processLoyaltyOnOrderAccept failed:', err?.message || err);
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+async function processLoyaltyOnOrderReject({
+  firestore = db(),
+  enterpriseId,
+  enterprise,
+  orderId,
+  order,
+  actorUid = '',
+  onCardSynced = null,
+}) {
+  try {
+    const rawPhone = order?.customerPhoneDigits || order?.customerPhone || '';
+    if (!rawPhone) {
+      return { ok: true, skipped: true, reason: 'missing_phone' };
+    }
+
+    const storeConfig = enterprise?.onlineStore || {};
+    const storeName = String(
+      storeConfig.storeName || enterprise?.tradeName || enterprise?.name || ''
+    ).trim();
+
+    const result = await reverseLoyaltyForOrder({
+      db: firestore,
+      enterpriseId,
+      phoneDigits: rawPhone,
+      sourceType: 'online_order',
+      sourceId: orderId,
+      storeName,
+      actorUid,
+    });
+
+    if (result?.ok && !result.skipped && !result.alreadyProcessed && result.card) {
+      await notifyWalletPassSync({
+        firestore,
+        enterpriseId,
+        enterprise,
+        card: result.card,
+        alertMessage: result.alertMessage,
+        onCardSynced,
+      });
+    }
+
+    return result;
+  } catch (err) {
+    console.error('processLoyaltyOnOrderReject failed:', err?.message || err);
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+async function resolveOnlineOrderLoyaltyRedemption({
+  firestore = db(),
+  enterpriseId,
+  enterprise,
+  orderId,
+  customerPhone,
+  subtotal,
+  redeemRequested = false,
+  auth = null,
+  verifiedCustomerPhoneDigits = '',
+}) {
+  if (redeemRequested !== true) {
+    return {
+      redeemed: false,
+      loyaltyDiscount: 0,
+      loyaltyRewardLabel: '',
+      card: null,
+      alertMessage: '',
+      phoneDigits: '',
+    };
+  }
+
+  const orderPhoneDigits = normalizeBrPhoneDigits(customerPhone);
+  const verifiedFromOption = normalizeBrPhoneDigits(verifiedCustomerPhoneDigits);
+  const verifiedFromAuth = normalizeBrPhoneDigits(auth?.token?.phone_number || '');
+  const verifiedPhone = verifiedFromOption || verifiedFromAuth;
+
+  if (!orderPhoneDigits || !verifiedPhone || verifiedPhone !== orderPhoneDigits) {
+    throw new HttpsError(
+      'permission-denied',
+      'Autentique seu telefone para resgatar a recompensa de fidelidade.'
+    );
+  }
+
+  const storeConfig = enterprise?.onlineStore || {};
+  const loyaltyConfig = sanitizeLoyaltyConfig(storeConfig.loyalty);
+  if (loyaltyConfig.enabled !== true) {
+    throw new HttpsError(
+      'failed-precondition',
+      'O programa de fidelidade não está ativo nesta loja.'
+    );
+  }
+
+  const { discountAmount, label } = computeLoyaltyRewardDiscount(loyaltyConfig, subtotal);
+  const storeName = String(
+    storeConfig.storeName || enterprise?.tradeName || enterprise?.name || ''
+  ).trim();
+  const actorUid = String(auth?.uid || '');
+
+  const redeemResult = await redeemLoyaltyReward({
+    db: firestore,
+    enterpriseId,
+    phoneDigits: orderPhoneDigits,
+    sourceType: 'online_order',
+    sourceId: orderId,
+    loyaltyConfig,
+    storeName,
+    actorUid,
+  });
+
+  if (!redeemResult.ok) {
+    if (redeemResult.reason === 'no_reward_available') {
+      throw new HttpsError(
+        'failed-precondition',
+        'Você não possui recompensa de fidelidade disponível no momento.'
+      );
+    }
+    throw new HttpsError(
+      'failed-precondition',
+      'Não foi possível resgatar a recompensa de fidelidade.'
+    );
+  }
+
+  return {
+    redeemed: true,
+    loyaltyDiscount: roundMoney(discountAmount),
+    loyaltyRewardLabel: label,
+    card: redeemResult.card || null,
+    alertMessage: redeemResult.alertMessage || '',
+    phoneDigits: orderPhoneDigits,
+  };
+}
+
+async function rollbackOnlineOrderLoyaltyRedemption({
+  firestore = db(),
+  enterpriseId,
+  phoneDigits,
+  orderId,
+  actorUid = '',
+}) {
+  const cleanPhone = normalizeBrPhoneDigits(phoneDigits);
+  if (!cleanPhone || !orderId) return;
+  const redeemRef = firestore.doc(
+    `enterprises/${enterpriseId}/loyaltyLedger/redeem_online_order_${orderId}`
+  );
+  const rollbackRef = firestore.doc(
+    `enterprises/${enterpriseId}/loyaltyLedger/rollback_redeem_online_order_${orderId}`
+  );
+  const cardRef = firestore.doc(`enterprises/${enterpriseId}/loyaltyCards/${cleanPhone}`);
+
+  try {
+    await firestore.runTransaction(async (tx) => {
+      const [rollbackSnap, redeemSnap, cardSnap] = await Promise.all([
+        tx.get(rollbackRef),
+        tx.get(redeemRef),
+        tx.get(cardRef),
+      ]);
+      if (rollbackSnap.exists || !redeemSnap.exists || !cardSnap.exists) return;
+
+      const currentCard = cardSnap.data() || {};
+      const ts = nowIso();
+      const nextCard = {
+        ...currentCard,
+        rewardsAvailable: Math.max(0, Number(currentCard.rewardsAvailable) || 0) + 1,
+        rewardsRedeemed: Math.max(0, (Number(currentCard.rewardsRedeemed) || 0) - 1),
+        lastUpdatedAt: ts,
+        updatedAt: ts,
+      };
+      tx.set(cardRef, nextCard);
+      tx.set(rollbackRef, {
+        phoneDigits: cleanPhone,
+        type: 'reversal',
+        sourceType: 'online_order',
+        sourceId: String(orderId),
+        orderTotal: 0,
+        stampsDelta: 0,
+        pointsDelta: 0,
+        rewardsDelta: 1,
+        balanceAfter: {
+          stampsCount: nextCard.stampsCount,
+          pointsBalance: nextCard.pointsBalance,
+          completedCycles: nextCard.completedCycles,
+          rewardsAvailable: nextCard.rewardsAvailable,
+        },
+        actorUid: String(actorUid || ''),
+        createdAt: ts,
+      });
+    });
+  } catch (rollbackErr) {
+    console.error('rollbackOnlineOrderLoyaltyRedemption failed:', rollbackErr?.message || rollbackErr);
+  }
 }
 
 function resolveDeliveryQuoteServer(area, fallbackFee, addrFields) {
@@ -664,6 +967,11 @@ async function loadStorefrontForSlugInternal(slug) {
 exports.normalizeStoreSlug = normalizeStoreSlug;
 exports.resolveDeliveryQuoteServer = resolveDeliveryQuoteServer;
 exports.loadStorefrontForSlugInternal = loadStorefrontForSlugInternal;
+exports.sanitizeLoyaltyConfig = sanitizeLoyaltyConfig;
+exports.setWalletPassSyncHook = setWalletPassSyncHook;
+exports.processLoyaltyOnOrderAccept = processLoyaltyOnOrderAccept;
+exports.processLoyaltyOnOrderReject = processLoyaltyOnOrderReject;
+exports.resolveOnlineOrderLoyaltyRedemption = resolveOnlineOrderLoyaltyRedemption;
 
 exports.getPublicStorefront = onCall(async (request) => {
   const slug = normalizeStoreSlug(request.data?.slug);
@@ -897,11 +1205,25 @@ async function placeOnlineOrderInternal(data, options = {}) {
     validatedItems.push(itemObj);
   }
 
-  const { subtotal, total } = buildOnlineOrderTotals(validatedItems, deliveryFee);
+  const { subtotal, total: baseTotal } = buildOnlineOrderTotals(validatedItems, deliveryFee);
   const code = generateOrderCode();
   const timestamp = nowIso();
   const ordersCollection = db().collection(`enterprises/${ctx.enterpriseId}/onlineOrders`);
   const ref = options.orderId ? ordersCollection.doc(options.orderId) : ordersCollection.doc();
+
+  const loyaltyRedemption = await resolveOnlineOrderLoyaltyRedemption({
+    firestore: db(),
+    enterpriseId: ctx.enterpriseId,
+    enterprise: ctx.enterprise,
+    orderId: ref.id,
+    customerPhone,
+    subtotal,
+    redeemRequested: data?.redeemLoyaltyReward === true,
+    auth: options.auth || null,
+    verifiedCustomerPhoneDigits: options.verifiedCustomerPhoneDigits || '',
+  });
+  const loyaltyDiscount = loyaltyRedemption.redeemed ? loyaltyRedemption.loyaltyDiscount : 0;
+  const total = roundMoney(Math.max(0, baseTotal - loyaltyDiscount));
   const rawAddrFields = data?.customerAddressFields;
   const parsedLat = Number(rawAddrFields?.lat);
   const parsedLng = Number(rawAddrFields?.lng);
@@ -1035,6 +1357,13 @@ async function placeOnlineOrderInternal(data, options = {}) {
     tableSessionId,
     items: validatedItems,
     subtotal,
+    ...(loyaltyRedemption.redeemed
+      ? {
+          loyaltyDiscount,
+          loyaltyRewardRedeemed: true,
+          loyaltyRewardLabel: loyaltyRedemption.loyaltyRewardLabel,
+        }
+      : {}),
     total,
     notes: data?.notes != null ? String(data.notes) : null,
     ...(utm ? { utm } : {}),
@@ -1046,41 +1375,64 @@ async function placeOnlineOrderInternal(data, options = {}) {
   Object.keys(docData).forEach((k) => {
     if (docData[k] === null || docData[k] === undefined) delete docData[k];
   });
-  if (options.orderId) {
-    // Id reservado: `create` falha se o pedido já existir, impedindo duplicidade em retentativas.
-    await ref.create(docData);
-  } else if (draftRef) {
-    // Reconfere o rascunho na mesma transação do pedido: o chat pode tê-lo confirmado nesse meio-tempo.
-    await db().runTransaction(async (tx) => {
-      const draftSnap = await tx.get(draftRef);
-      const ownsDraft = assertDraftNotConfirmed(draftSnap, ctx.enterpriseId);
-      tx.set(ref, docData);
-      if (ownsDraft) {
-        const draftData = draftSnap.data() || {};
-        const draftUpdate = {
-          status: 'confirmed',
-          confirmedOrderId: ref.id,
-          confirmedOrderCode: code,
-          updatedAt: timestamp,
-        };
-        if (!draftData.sessionPhoneDigits) {
-          const rawDigits = String(docData.customerPhoneDigits || linkedCustomerPhone || '').replace(
-            /\D/g,
-            ''
-          );
-          const normalizedPhone =
-            rawDigits.startsWith('55') && (rawDigits.length === 12 || rawDigits.length === 13)
-              ? rawDigits.slice(2)
-              : rawDigits;
-          if (normalizedPhone) {
-            draftUpdate.sessionPhoneDigits = normalizedPhone;
+  try {
+    if (options.orderId) {
+      // Id reservado: `create` falha se o pedido já existir, impedindo duplicidade em retentativas.
+      await ref.create(docData);
+    } else if (draftRef) {
+      // Reconfere o rascunho na mesma transação do pedido: o chat pode tê-lo confirmado nesse meio-tempo.
+      await db().runTransaction(async (tx) => {
+        const draftSnap = await tx.get(draftRef);
+        const ownsDraft = assertDraftNotConfirmed(draftSnap, ctx.enterpriseId);
+        tx.set(ref, docData);
+        if (ownsDraft) {
+          const draftData = draftSnap.data() || {};
+          const draftUpdate = {
+            status: 'confirmed',
+            confirmedOrderId: ref.id,
+            confirmedOrderCode: code,
+            updatedAt: timestamp,
+          };
+          if (!draftData.sessionPhoneDigits) {
+            const rawDigits = String(docData.customerPhoneDigits || linkedCustomerPhone || '').replace(
+              /\D/g,
+              ''
+            );
+            const normalizedPhone =
+              rawDigits.startsWith('55') && (rawDigits.length === 12 || rawDigits.length === 13)
+                ? rawDigits.slice(2)
+                : rawDigits;
+            if (normalizedPhone) {
+              draftUpdate.sessionPhoneDigits = normalizedPhone;
+            }
           }
+          tx.update(draftRef, draftUpdate);
         }
-        tx.update(draftRef, draftUpdate);
-      }
+      });
+    } else {
+      await ref.set(docData);
+    }
+  } catch (writeErr) {
+    if (loyaltyRedemption.redeemed) {
+      await rollbackOnlineOrderLoyaltyRedemption({
+        firestore: db(),
+        enterpriseId: ctx.enterpriseId,
+        phoneDigits: loyaltyRedemption.phoneDigits,
+        orderId: ref.id,
+        actorUid: options.auth?.uid || '',
+      });
+    }
+    throw writeErr;
+  }
+
+  if (loyaltyRedemption.redeemed && loyaltyRedemption.card) {
+    await notifyWalletPassSync({
+      firestore: db(),
+      enterpriseId: ctx.enterpriseId,
+      enterprise: ctx.enterprise,
+      card: loyaltyRedemption.card,
+      alertMessage: loyaltyRedemption.alertMessage,
     });
-  } else {
-    await ref.set(docData);
   }
 
   // Incremento não-bloqueante da telemetria diária da vitrine (ordersPlaced + products.*.orders)
@@ -1148,7 +1500,7 @@ async function placeOnlineOrderInternal(data, options = {}) {
 exports.placeOnlineOrderInternal = placeOnlineOrderInternal;
 
 exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) =>
-  placeOnlineOrderInternal(request.data)
+  placeOnlineOrderInternal(request.data, { auth: request.auth })
 );
 
 exports.upsertOnlineStoreConfig = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
@@ -1381,6 +1733,9 @@ exports.acceptOnlineOrder = onCall(async (request) => {
     ...(Number(order.couponDiscount || 0) > 0
       ? { couponDiscount: roundMoney(Number(order.couponDiscount)) }
       : {}),
+    ...(Number(order.loyaltyDiscount || 0) > 0
+      ? { loyaltyDiscount: roundMoney(Number(order.loyaltyDiscount)) }
+      : {}),
     cashSessionId: openCash.id,
     status: 'completed',
     createdAt: timestamp,
@@ -1410,6 +1765,14 @@ exports.acceptOnlineOrder = onCall(async (request) => {
   const entSnap = await db().doc(`enterprises/${enterpriseId}`).get();
   if (entSnap.exists) {
     const enterprise = { id: entSnap.id, ...entSnap.data() };
+    await processLoyaltyOnOrderAccept({
+      firestore: db(),
+      enterpriseId,
+      enterprise,
+      orderId,
+      order,
+      actorUid: request.auth.uid,
+    });
     if (enterprise.nfceEnabled === true) {
       try {
         const nfceService = require('./fiscal/nfce-service');
@@ -1475,8 +1838,17 @@ exports.rejectOnlineOrder = onCall(async (request) => {
   }
   await orderRef.update(update);
 
-  // Notificação automática WhatsApp: Pedido Recusado (Plano Ultra ativo)
+  // Estorno não-bloqueante de fidelidade + Notificação automática WhatsApp: Pedido Recusado (Plano Ultra ativo)
   const entSnap = await db().doc(`enterprises/${enterpriseId}`).get();
+  const enterpriseForLoyalty = entSnap.exists ? { id: entSnap.id, ...entSnap.data() } : {};
+  await processLoyaltyOnOrderReject({
+    firestore: db(),
+    enterpriseId,
+    enterprise: enterpriseForLoyalty,
+    orderId,
+    order: orderData,
+    actorUid: request.auth.uid,
+  });
   if (entSnap.exists) {
     const enterprise = { id: entSnap.id, ...entSnap.data() };
     const storeName = String(enterprise.tradeName || enterprise.name || '');
