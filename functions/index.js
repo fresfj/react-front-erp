@@ -19,7 +19,9 @@ const {
 
 initializeApp();
 
+const aiGateway = require('./ai-gateway');
 const onlineOrders = require('./online-orders');
+const orderDrafts = require('./mcp/order-drafts');
 const storefrontTelemetry = require('./storefront-telemetry');
 const whatsappService = require('./whatsapp/whatsapp-service');
 const userSwitch = require('./auth/user-switch');
@@ -1944,6 +1946,7 @@ exports.listPublicOrdersByPhone = onlineOrders.listPublicOrdersByPhone;
 exports.getPublicOrderStatus = onlineOrders.getPublicOrderStatus;
 exports.updateOnlineOrderStatus = onlineOrders.updateOnlineOrderStatus;
 exports.publicStoreShareMeta = onlineOrders.publicStoreShareMeta;
+exports.aiGatewayHttp = aiGateway.aiGatewayHttp;
 
 // Consolidated low-cost Cloud Function router (17 actions -> 1 single Cloud Run container)
 localActionHandlers.checkSefazCertStatus = async (request) => {
@@ -1967,6 +1970,7 @@ const ERP_ACTION_HANDLERS = {
   ...whatsappService.handlers,
   ...userSwitch.handlers,
   ...storefrontTelemetry.handlers,
+  ...orderDrafts.handlers,
   ...localActionHandlers,
 };
 
