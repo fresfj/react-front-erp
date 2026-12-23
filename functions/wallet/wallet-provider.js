@@ -92,7 +92,7 @@ async function syncCustomerWalletPasses({
     }
 
     // 1. Apple Wallet (APNs silent push -> iOS fetches updated pass via PassKit Web Service)
-    if (secrets?.apple?.enabled) {
+    if (secrets?.apple?.enabled && Boolean(card.appleSerialNumber || card.appleWalletIssuedAt)) {
       try {
         result.apple = await pushAppleFn({
           db,
@@ -111,7 +111,8 @@ async function syncCustomerWalletPasses({
       secrets?.google?.issuerId &&
       secrets?.google?.serviceAccountEmail &&
       secrets?.google?.serviceAccountPrivateKeyPem &&
-      card.googleObjectId
+      card.googleObjectId &&
+      card.googleWalletIssuedAt
     ) {
       try {
         const objectPayload = buildGoogleLoyaltyObjectPayload({

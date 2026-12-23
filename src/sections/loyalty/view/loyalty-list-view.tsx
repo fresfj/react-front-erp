@@ -148,6 +148,8 @@ export function LoyaltyListView() {
   const confirmSend = useBoolean();
 
   const enterpriseId = user?.enterpriseId as string | undefined;
+  const canSendCampaign =
+    user?.role === 'admin' || user?.role === 'gestor' || user?.platformAdmin === true;
 
   const [loading, setLoading] = useState(true);
   const [cards, setCards] = useState<LoyaltyCard[]>([]);
@@ -222,15 +224,23 @@ export function LoyaltyListView() {
   // Analytics metrics
   const totalCards = cards.length;
   const appleCardsCount = useMemo(
-    () => cards.filter((c) => Boolean(c.appleSerialNumber)).length,
+    () => cards.filter((c) => Boolean(c.appleWalletIssuedAt || c.appleSerialNumber)).length,
     [cards]
   );
   const googleCardsCount = useMemo(
-    () => cards.filter((c) => Boolean(c.googleObjectId)).length,
+    () => cards.filter((c) => Boolean(c.googleWalletIssuedAt || c.googleObjectId)).length,
     [cards]
   );
   const withWalletCards = useMemo(
-    () => cards.filter((c) => Boolean(c.appleSerialNumber || c.googleObjectId)),
+    () =>
+      cards.filter((c) =>
+        Boolean(
+          c.appleWalletIssuedAt ||
+            c.appleSerialNumber ||
+            c.googleWalletIssuedAt ||
+            c.googleObjectId
+        )
+      ),
     [cards]
   );
   const withRewardCards = useMemo(() => cards.filter((c) => c.rewardsAvailable >= 1), [cards]);
@@ -335,7 +345,14 @@ export function LoyaltyListView() {
     rows = stabilized.map((el) => el[2]);
 
     if (currentTab === 'wallet') {
-      rows = rows.filter((r) => Boolean(r.appleSerialNumber || r.googleObjectId));
+      rows = rows.filter((r) =>
+        Boolean(
+          r.appleWalletIssuedAt ||
+            r.appleSerialNumber ||
+            r.googleWalletIssuedAt ||
+            r.googleObjectId
+        )
+      );
     } else if (currentTab === 'has_reward') {
       rows = rows.filter((r) => r.rewardsAvailable >= 1);
     } else if (currentTab === 'near_reward') {
@@ -344,8 +361,8 @@ export function LoyaltyListView() {
 
     if (walletFilters.length > 0) {
       rows = rows.filter((r) => {
-        const hasApple = Boolean(r.appleSerialNumber);
-        const hasGoogle = Boolean(r.googleObjectId);
+        const hasApple = Boolean(r.appleWalletIssuedAt || r.appleSerialNumber);
+        const hasGoogle = Boolean(r.googleWalletIssuedAt || r.googleObjectId);
         const hasNone = !hasApple && !hasGoogle;
         return (
           (walletFilters.includes('apple') && hasApple) ||
@@ -401,8 +418,8 @@ export function LoyaltyListView() {
       headers.join(';'),
       ...dataFiltered.map((r) => {
         const wallets = [
-          r.appleSerialNumber ? 'Apple' : null,
-          r.googleObjectId ? 'Google' : null,
+          r.appleWalletIssuedAt || r.appleSerialNumber ? 'Apple' : null,
+          r.googleWalletIssuedAt || r.googleObjectId ? 'Google' : null,
         ].filter(Boolean);
         const lastDate = r.lastUpdatedAt || r.updatedAt || r.createdAt;
         return [
@@ -475,7 +492,7 @@ export function LoyaltyListView() {
             { name: t('nav.loyalty') },
           ]}
           action={
-            enterpriseId ? (
+            enterpriseId && canSendCampaign ? (
               <Button
                 variant="contained"
                 startIcon={<Iconify icon="solar:bell-bing-bold" />}
@@ -633,8 +650,12 @@ export function LoyaltyListView() {
                               Math.round((row.stampsCount / Math.max(1, stampsGoal)) * 100)
                             );
                             const lastDate = row.lastUpdatedAt || row.updatedAt || row.createdAt;
-                            const hasApple = Boolean(row.appleSerialNumber);
-                            const hasGoogle = Boolean(row.googleObjectId);
+                            const hasApple = Boolean(
+                              row.appleWalletIssuedAt || row.appleSerialNumber
+                            );
+                            const hasGoogle = Boolean(
+                              row.googleWalletIssuedAt || row.googleObjectId
+                            );
 
                             return (
                               <TableRow key={row.phoneDigits} hover>

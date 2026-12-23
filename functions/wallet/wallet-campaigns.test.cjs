@@ -6,6 +6,7 @@ const {
   filterCampaignRecipients,
   sendWalletCampaign,
 } = require('./wallet-campaigns');
+const { assertCampaignSenderRole } = require('./wallet-gateway');
 
 function createMockDb(initialDocs = {}) {
   const store = new Map(Object.entries(initialDocs).map(([k, v]) => [k, { ...v }]));
@@ -79,6 +80,13 @@ function createMockDb(initialDocs = {}) {
     _store: store,
     doc: (path) => makeDocRef(path),
     collection: (colPath) => makeCollectionQuery(colPath),
+    async runTransaction(fn) {
+      const tx = {
+        get: (ref) => ref.get(),
+        set: (ref, data, options) => ref.set(data, options),
+      };
+      return fn(tx);
+    },
   };
 }
 
@@ -113,10 +121,9 @@ test('sendWalletCampaign blocks dispatch inside 24h cooldown window', async () =
 
   const db = createMockDb({
     'enterprises/ent-1': { name: 'Super Açaí', onlineStore: { loyalty: { stampsGoal: 10 } } },
-    'enterprises/ent-1/walletCampaigns/prev-camp': {
-      title: 'Ontem',
-      message: 'Promo anterior',
-      sentAtMs: lastSentAtMs,
+    'enterprises/ent-1/walletCampaigns/_cooldown': {
+      lastSentAtMs,
+      lockedBy: 'uid-prev',
     },
     'enterprises/ent-1/loyaltyCards/91988887777': {
       phoneDigits: '91988887777',
@@ -238,4 +245,41 @@ test('sendWalletCampaign processes 25 recipients in batches of 20 with partial f
   assert.equal(auditDoc.createdBy, 'uid-admin-1');
   assert.equal(auditDoc.sentAtMs, nowMs);
   assert.equal(auditDoc.sentAt, new Date(nowMs).toISOString());
+
+  // Verify transactional _cooldown lock was written
+  const cooldownDoc = db._store.get('enterprises/ent-1/walletCampaigns/_cooldown');
+  assert.ok(cooldownDoc);
+  assert.equal(cooldownDoc.lastSentAtMs, nowMs);
+});
+
+test('assertCampaignSenderRole rejects operador and allows admin, gestor and platformAdmin', () => {
+  assert.throws(
+    () =>
+      assertCampaignSenderRole(
+        { auth: { uid: 'op-1', token: { enterpriseId: 'ent-1', role: 'operador' } } },
+        'ent-1'
+      ),
+    { code: 'permission-denied' }
+  );
+
+  assert.doesNotThrow(() =>
+    assertCampaignSenderRole(
+      { auth: { uid: 'adm-1', token: { enterpriseId: 'ent-1', role: 'admin' } } },
+      'ent-1'
+    )
+  );
+
+  assert.doesNotThrow(() =>
+    assertCampaignSenderRole(
+      { auth: { uid: 'ges-1', token: { enterpriseId: 'ent-1', role: 'gestor' } } },
+      'ent-1'
+    )
+  );
+
+  assert.doesNotThrow(() =>
+    assertCampaignSenderRole(
+      { auth: { uid: 'plat-1', token: { platformAdmin: true } } },
+      'ent-1'
+    )
+  );
 });

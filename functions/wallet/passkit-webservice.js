@@ -1,10 +1,11 @@
 const crypto = require('node:crypto');
 const { getFirestore } = require('firebase-admin/firestore');
 
-const { loadPlatformWalletSecrets, decryptSmallSecret } = require('./wallet-secrets');
+const { loadPlatformWalletSecrets } = require('./wallet-secrets');
 const { buildSignedPkpassBuffer, fetchPngOrFallback } = require('./apple-pass-builder');
 const {
   verifyAppleDownloadToken,
+  readAppleCardAuthToken,
   ensureAppleCardAuthToken,
 } = require('./apple-wallet-provider');
 const { ensureOrBackfillLoyaltyCard } = require('./loyalty-ledger');
@@ -153,18 +154,18 @@ function getCardLastUpdatedMs(card) {
   );
 }
 
-function verifyCardAppleAuthToken(card, authHeader, hmacSecret) {
+async function verifyCardAppleAuthToken({ db, enterpriseId, phoneDigits, authHeader, hmacSecret }) {
   const provided = extractApplePassAuthToken(authHeader);
-  if (!provided || !hmacSecret || !card || typeof card.appleAuthTokenEnc !== 'string') {
+  if (!provided || !hmacSecret || !db || !enterpriseId || !phoneDigits) {
     return { ok: false };
   }
 
-  let expected;
-  try {
-    expected = decryptSmallSecret(card.appleAuthTokenEnc, hmacSecret);
-  } catch {
-    return { ok: false };
-  }
+  const expected = await readAppleCardAuthToken({
+    db,
+    enterpriseId,
+    phoneDigits,
+    hmacSecret,
+  });
 
   if (!expected) return { ok: false };
 
@@ -370,11 +371,13 @@ async function handleAppleWalletRoute(req, res, subPath, deps = {}) {
     }
 
     const card = cardSnap.data() || {};
-    const authCheck = verifyCardAppleAuthToken(
-      card,
-      getHeader(req, 'authorization'),
-      secrets.qrHmacSecret
-    );
+    const authCheck = await verifyCardAppleAuthToken({
+      db,
+      enterpriseId: parsed.enterpriseId,
+      phoneDigits: parsed.phoneDigits,
+      authHeader: getHeader(req, 'authorization'),
+      hmacSecret: secrets.qrHmacSecret,
+    });
     if (!authCheck.ok) {
       sendStatus(res, 401);
       return true;
@@ -515,11 +518,13 @@ async function handleAppleWalletRoute(req, res, subPath, deps = {}) {
     }
 
     const card = cardSnap.data() || {};
-    const authCheck = verifyCardAppleAuthToken(
-      card,
-      getHeader(req, 'authorization'),
-      secrets.qrHmacSecret
-    );
+    const authCheck = await verifyCardAppleAuthToken({
+      db,
+      enterpriseId: parsed.enterpriseId,
+      phoneDigits: parsed.phoneDigits,
+      authHeader: getHeader(req, 'authorization'),
+      hmacSecret: secrets.qrHmacSecret,
+    });
     if (!authCheck.ok) {
       sendStatus(res, 401);
       return true;

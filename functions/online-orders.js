@@ -303,7 +303,43 @@ async function processLoyaltyOnOrderReject({
       });
     }
 
-    return result;
+    let rollbackResult = null;
+    let shouldRollbackRedemption = order?.loyaltyRewardRedeemed === true;
+    if (!shouldRollbackRedemption && orderId) {
+      const redeemSnap = await firestore
+        .doc(`enterprises/${enterpriseId}/loyaltyLedger/redeem_online_order_${orderId}`)
+        .get();
+      shouldRollbackRedemption = Boolean(redeemSnap && redeemSnap.exists);
+    }
+
+    if (shouldRollbackRedemption) {
+      rollbackResult = await rollbackOnlineOrderLoyaltyRedemption({
+        firestore,
+        enterpriseId,
+        phoneDigits: rawPhone,
+        orderId,
+        storeName,
+        actorUid,
+      });
+
+      if (rollbackResult?.restored && rollbackResult.card) {
+        await notifyWalletPassSync({
+          firestore,
+          enterpriseId,
+          enterprise,
+          card: rollbackResult.card,
+          alertMessage: rollbackResult.alertMessage,
+          onCardSynced,
+        });
+      }
+    }
+
+    return {
+      ...result,
+      rewardRestored: Boolean(rollbackResult?.restored),
+      redemptionRollback: rollbackResult,
+      card: rollbackResult?.card || result?.card || null,
+    };
   } catch (err) {
     console.error('processLoyaltyOnOrderReject failed:', err?.message || err);
     return { ok: false, error: err?.message || String(err) };
@@ -398,10 +434,13 @@ async function rollbackOnlineOrderLoyaltyRedemption({
   enterpriseId,
   phoneDigits,
   orderId,
+  storeName = '',
   actorUid = '',
 }) {
   const cleanPhone = normalizeBrPhoneDigits(phoneDigits);
-  if (!cleanPhone || !orderId) return;
+  if (!cleanPhone || !orderId) {
+    return { ok: true, restored: false, reason: 'invalid_params', card: null };
+  }
   const redeemRef = firestore.doc(
     `enterprises/${enterpriseId}/loyaltyLedger/redeem_online_order_${orderId}`
   );
@@ -411,20 +450,38 @@ async function rollbackOnlineOrderLoyaltyRedemption({
   const cardRef = firestore.doc(`enterprises/${enterpriseId}/loyaltyCards/${cleanPhone}`);
 
   try {
-    await firestore.runTransaction(async (tx) => {
+    return await firestore.runTransaction(async (tx) => {
       const [rollbackSnap, redeemSnap, cardSnap] = await Promise.all([
         tx.get(rollbackRef),
         tx.get(redeemRef),
         tx.get(cardRef),
       ]);
-      if (rollbackSnap.exists || !redeemSnap.exists || !cardSnap.exists) return;
+      if (rollbackSnap.exists) {
+        return {
+          ok: true,
+          restored: false,
+          alreadyProcessed: true,
+          card: cardSnap.exists ? cardSnap.data() : null,
+        };
+      }
+      if (!redeemSnap.exists || !cardSnap.exists) {
+        return {
+          ok: true,
+          restored: false,
+          reason: !redeemSnap.exists ? 'redeem_not_found' : 'card_not_found',
+          card: cardSnap.exists ? cardSnap.data() : null,
+        };
+      }
 
       const currentCard = cardSnap.data() || {};
       const ts = nowIso();
+      const displayStore = String(storeName || 'nossa loja').trim();
+      const alertMessage = `Recompensa estornada na ${displayStore}.`;
       const nextCard = {
         ...currentCard,
         rewardsAvailable: Math.max(0, Number(currentCard.rewardsAvailable) || 0) + 1,
         rewardsRedeemed: Math.max(0, (Number(currentCard.rewardsRedeemed) || 0) - 1),
+        lastMessage: alertMessage,
         lastUpdatedAt: ts,
         updatedAt: ts,
       };
@@ -447,9 +504,17 @@ async function rollbackOnlineOrderLoyaltyRedemption({
         actorUid: String(actorUid || ''),
         createdAt: ts,
       });
+
+      return {
+        ok: true,
+        restored: true,
+        card: nextCard,
+        alertMessage,
+      };
     });
   } catch (rollbackErr) {
     console.error('rollbackOnlineOrderLoyaltyRedemption failed:', rollbackErr?.message || rollbackErr);
+    return { ok: false, restored: false, error: rollbackErr?.message || String(rollbackErr), card: null };
   }
 }
 
@@ -1211,19 +1276,6 @@ async function placeOnlineOrderInternal(data, options = {}) {
   const ordersCollection = db().collection(`enterprises/${ctx.enterpriseId}/onlineOrders`);
   const ref = options.orderId ? ordersCollection.doc(options.orderId) : ordersCollection.doc();
 
-  const loyaltyRedemption = await resolveOnlineOrderLoyaltyRedemption({
-    firestore: db(),
-    enterpriseId: ctx.enterpriseId,
-    enterprise: ctx.enterprise,
-    orderId: ref.id,
-    customerPhone,
-    subtotal,
-    redeemRequested: data?.redeemLoyaltyReward === true,
-    auth: options.auth || null,
-    verifiedCustomerPhoneDigits: options.verifiedCustomerPhoneDigits || '',
-  });
-  const loyaltyDiscount = loyaltyRedemption.redeemed ? loyaltyRedemption.loyaltyDiscount : 0;
-  const total = roundMoney(Math.max(0, baseTotal - loyaltyDiscount));
   const rawAddrFields = data?.customerAddressFields;
   const parsedLat = Number(rawAddrFields?.lat);
   const parsedLng = Number(rawAddrFields?.lng);
@@ -1266,116 +1318,135 @@ async function placeOnlineOrderInternal(data, options = {}) {
     }
   }
 
+  // Resolve loyalty reward redemption AFTER all validations (including table_disabled)
+  const loyaltyRedemption = await resolveOnlineOrderLoyaltyRedemption({
+    firestore: db(),
+    enterpriseId: ctx.enterpriseId,
+    enterprise: ctx.enterprise,
+    orderId: ref.id,
+    customerPhone,
+    subtotal,
+    redeemRequested: data?.redeemLoyaltyReward === true,
+    auth: options.auth || null,
+    verifiedCustomerPhoneDigits: options.verifiedCustomerPhoneDigits || '',
+  });
+  const loyaltyDiscount = loyaltyRedemption.redeemed ? loyaltyRedemption.loyaltyDiscount : 0;
+  const total = roundMoney(Math.max(0, baseTotal - loyaltyDiscount));
+
   let tableSessionId = null;
   let linkedCustomerName = customerName;
   let linkedCustomerPhone = customerPhone;
-  if (tableContext) {
-    const openSessionsSnap = await db()
-      .collection(`enterprises/${ctx.enterpriseId}/tableSessions`)
-      .where('tableId', '==', tableContext.id)
-      .get();
+  let docData;
 
-    const openSessions = openSessionsSnap.docs
-      .map((d) => ({ id: d.id, ref: d.ref, ...(d.data() || {}) }))
-      .filter((s) => s.status === 'open');
+  try {
+    if (tableContext) {
+      const openSessionsSnap = await db()
+        .collection(`enterprises/${ctx.enterpriseId}/tableSessions`)
+        .where('tableId', '==', tableContext.id)
+        .get();
 
-    const incomingDigits = phoneDigits(customerPhone);
-    const matchedSession = openSessions.find((s) => {
-      if (incomingDigits.length >= 10 && s.customerPhone) {
-        return phonesMatch(s.customerPhone, customerPhone);
-      }
-      return (
-        String(s.customerName || '').trim().toLowerCase() ===
-        String(customerName || '').trim().toLowerCase()
-      );
-    });
+      const openSessions = openSessionsSnap.docs
+        .map((d) => ({ id: d.id, ref: d.ref, ...(d.data() || {}) }))
+        .filter((s) => s.status === 'open');
 
-    if (matchedSession) {
-      tableSessionId = matchedSession.id;
-      linkedCustomerName = String(matchedSession.customerName || customerName);
-      linkedCustomerPhone = String(matchedSession.customerPhone || customerPhone);
-      const nextSub = roundMoney(Number(matchedSession.subtotal || 0) + subtotal);
-      await matchedSession.ref.update({
-        orderIds: [...(Array.isArray(matchedSession.orderIds) ? matchedSession.orderIds : []), ref.id],
-        subtotal: nextSub,
-        total: nextSub,
-        customerName: linkedCustomerName,
-        customerPhone: linkedCustomerPhone,
-        updatedAt: timestamp,
+      const incomingDigits = phoneDigits(customerPhone);
+      const matchedSession = openSessions.find((s) => {
+        if (incomingDigits.length >= 10 && s.customerPhone) {
+          return phonesMatch(s.customerPhone, customerPhone);
+        }
+        return (
+          String(s.customerName || '').trim().toLowerCase() ===
+          String(customerName || '').trim().toLowerCase()
+        );
       });
-    } else {
-      const newSessRef = db().collection(`enterprises/${ctx.enterpriseId}/tableSessions`).doc();
-      tableSessionId = newSessRef.id;
-      await newSessRef.set({
-        tableId: tableContext.id,
-        tableNumber: String(tableContext.number || ''),
-        status: 'open',
-        openedByType: 'customer',
-        customerName: linkedCustomerName,
-        customerPhone: linkedCustomerPhone,
-        orderIds: [ref.id],
-        subtotal,
-        total,
-        openedAt: timestamp,
+
+      if (matchedSession) {
+        tableSessionId = matchedSession.id;
+        linkedCustomerName = String(matchedSession.customerName || customerName);
+        linkedCustomerPhone = String(matchedSession.customerPhone || customerPhone);
+        const nextSub = roundMoney(Number(matchedSession.subtotal || 0) + subtotal);
+        await matchedSession.ref.update({
+          orderIds: [...(Array.isArray(matchedSession.orderIds) ? matchedSession.orderIds : []), ref.id],
+          subtotal: nextSub,
+          total: nextSub,
+          customerName: linkedCustomerName,
+          customerPhone: linkedCustomerPhone,
+          updatedAt: timestamp,
+        });
+      } else {
+        const newSessRef = db().collection(`enterprises/${ctx.enterpriseId}/tableSessions`).doc();
+        tableSessionId = newSessRef.id;
+        await newSessRef.set({
+          tableId: tableContext.id,
+          tableNumber: String(tableContext.number || ''),
+          status: 'open',
+          openedByType: 'customer',
+          customerName: linkedCustomerName,
+          customerPhone: linkedCustomerPhone,
+          orderIds: [ref.id],
+          subtotal,
+          total,
+          openedAt: timestamp,
+          updatedAt: timestamp,
+        });
+      }
+
+      await db().doc(`enterprises/${ctx.enterpriseId}/tables/${tableContext.id}`).update({
+        status: 'occupied',
+        activeSessionId: tableContext.activeSessionId || tableSessionId,
+        customerName: tableContext.customerName || linkedCustomerName,
+        customerPhone: tableContext.customerPhone || linkedCustomerPhone,
         updatedAt: timestamp,
       });
     }
 
-    await db().doc(`enterprises/${ctx.enterpriseId}/tables/${tableContext.id}`).update({
-      status: 'occupied',
-      activeSessionId: tableContext.activeSessionId || tableSessionId,
-      customerName: tableContext.customerName || linkedCustomerName,
-      customerPhone: tableContext.customerPhone || linkedCustomerPhone,
+    const isTableQrOrder = deliveryType === 'table';
+    const baseOrderSource = options.orderSource === 'mcp_agent' ? 'mcp_agent' : 'online_catalog';
+    const utm = sanitizeUtm(data?.utm);
+    docData = {
+      code,
+      status: isTableQrOrder ? 'accepted' : 'pending',
+      fulfillmentStatus: isTableQrOrder ? 'preparing' : 'pending',
+      customerName: tableContext
+        ? `Mesa ${tableContext.number} · ${linkedCustomerName}`
+        : customerName,
+      customerPhone: linkedCustomerPhone,
+      customerPhoneDigits:
+        normalizeBrPhoneDigits(linkedCustomerPhone) || String(linkedCustomerPhone).replace(/\D/g, ''),
+      customerAddress:
+        data?.customerAddress != null ? String(data.customerAddress) : null,
+      customerAddressFields,
+      deliveryType,
+      deliveryFee,
+      paymentMethod,
+      paymentChannel,
+      paymentStatus,
+      orderSource: isTableQrOrder ? 'table_qr' : baseOrderSource,
+      requestedByType: 'customer',
+      tableId: tableContext ? tableContext.id : null,
+      tableNumber: tableContext ? String(tableContext.number || '') : null,
+      tableSessionId,
+      items: validatedItems,
+      subtotal,
+      ...(loyaltyRedemption.redeemed
+        ? {
+            loyaltyDiscount,
+            loyaltyRewardRedeemed: true,
+            loyaltyRewardLabel: loyaltyRedemption.loyaltyRewardLabel,
+          }
+        : {}),
+      total,
+      notes: data?.notes != null ? String(data.notes) : null,
+      ...(utm ? { utm } : {}),
+      ...(scheduledForIso ? { scheduledFor: scheduledForIso } : {}),
+      ...(isTableQrOrder ? { acceptedAt: timestamp, preparingAt: timestamp } : {}),
+      createdAt: timestamp,
       updatedAt: timestamp,
+    };
+    Object.keys(docData).forEach((k) => {
+      if (docData[k] === null || docData[k] === undefined) delete docData[k];
     });
-  }
 
-  const isTableQrOrder = deliveryType === 'table';
-  const baseOrderSource = options.orderSource === 'mcp_agent' ? 'mcp_agent' : 'online_catalog';
-  const utm = sanitizeUtm(data?.utm);
-  const docData = {
-    code,
-    status: isTableQrOrder ? 'accepted' : 'pending',
-    fulfillmentStatus: isTableQrOrder ? 'preparing' : 'pending',
-    customerName: tableContext
-      ? `Mesa ${tableContext.number} · ${linkedCustomerName}`
-      : customerName,
-    customerPhone: linkedCustomerPhone,
-    customerPhoneDigits: String(linkedCustomerPhone).replace(/\D/g, ''),
-    customerAddress:
-      data?.customerAddress != null ? String(data.customerAddress) : null,
-    customerAddressFields,
-    deliveryType,
-    deliveryFee,
-    paymentMethod,
-    paymentChannel,
-    paymentStatus,
-    orderSource: isTableQrOrder ? 'table_qr' : baseOrderSource,
-    requestedByType: 'customer',
-    tableId: tableContext ? tableContext.id : null,
-    tableNumber: tableContext ? String(tableContext.number || '') : null,
-    tableSessionId,
-    items: validatedItems,
-    subtotal,
-    ...(loyaltyRedemption.redeemed
-      ? {
-          loyaltyDiscount,
-          loyaltyRewardRedeemed: true,
-          loyaltyRewardLabel: loyaltyRedemption.loyaltyRewardLabel,
-        }
-      : {}),
-    total,
-    notes: data?.notes != null ? String(data.notes) : null,
-    ...(utm ? { utm } : {}),
-    ...(scheduledForIso ? { scheduledFor: scheduledForIso } : {}),
-    ...(isTableQrOrder ? { acceptedAt: timestamp, preparingAt: timestamp } : {}),
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
-  Object.keys(docData).forEach((k) => {
-    if (docData[k] === null || docData[k] === undefined) delete docData[k];
-  });
-  try {
     if (options.orderId) {
       // Id reservado: `create` falha se o pedido já existir, impedindo duplicidade em retentativas.
       await ref.create(docData);

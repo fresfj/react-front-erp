@@ -670,3 +670,110 @@ test('placeOnlineOrder applies loyaltyDiscount when redeemLoyaltyReward is true 
   );
   assert.equal(store.get('enterprises/ent-1/loyaltyCards/91988887777').rewardsAvailable, 1);
 });
+
+test('processLoyaltyOnOrderReject refunds redeemed loyalty reward idempotently and triggers wallet sync', async () => {
+  seed();
+  const enterprise = {
+    id: 'ent-1',
+    name: 'Açaí da Vila',
+    onlineStore: { storeName: 'Açaí da Vila', loyalty: LOYALTY_CONFIG },
+  };
+  store.set('enterprises/ent-1/loyaltyCards/91988887777', {
+    phoneDigits: '91988887777',
+    stampsCount: 0,
+    pointsBalance: 50,
+    completedCycles: 1,
+    rewardsAvailable: 1,
+    rewardsRedeemed: 0,
+  });
+
+  // Customer redeems reward on pending order
+  const redeemed = await onlineOrders.resolveOnlineOrderLoyaltyRedemption({
+    firestore: fakeDb,
+    enterpriseId: 'ent-1',
+    enterprise,
+    orderId: 'ord-rej-reward-1',
+    customerPhone: '91988887777',
+    subtotal: 22,
+    redeemRequested: true,
+    auth: { uid: 'c1', token: { phone_number: '+5591988887777' } },
+  });
+  assert.equal(redeemed.redeemed, true);
+  assert.equal(store.get('enterprises/ent-1/loyaltyCards/91988887777').rewardsAvailable, 0);
+
+  let syncCalls = 0;
+  const rejectRes = await onlineOrders.processLoyaltyOnOrderReject({
+    firestore: fakeDb,
+    enterpriseId: 'ent-1',
+    enterprise,
+    orderId: 'ord-rej-reward-1',
+    order: {
+      customerPhoneDigits: '91988887777',
+      loyaltyRewardRedeemed: true,
+      total: 12,
+    },
+    actorUid: 'staff-1',
+    onCardSynced: async () => {
+      syncCalls += 1;
+    },
+  });
+  assert.equal(rejectRes.rewardRestored, true);
+  assert.equal(store.get('enterprises/ent-1/loyaltyCards/91988887777').rewardsAvailable, 1);
+  assert.equal(store.get('enterprises/ent-1/loyaltyCards/91988887777').rewardsRedeemed, 0);
+  assert.equal(syncCalls, 1);
+
+  // Repeat reject must be idempotent and NOT double-refund
+  const repeatRes = await onlineOrders.processLoyaltyOnOrderReject({
+    firestore: fakeDb,
+    enterpriseId: 'ent-1',
+    enterprise,
+    orderId: 'ord-rej-reward-1',
+    order: {
+      customerPhoneDigits: '91988887777',
+      loyaltyRewardRedeemed: true,
+      total: 12,
+    },
+    actorUid: 'staff-1',
+    onCardSynced: async () => {
+      syncCalls += 1;
+    },
+  });
+  assert.equal(repeatRes.rewardRestored, false);
+  assert.equal(store.get('enterprises/ent-1/loyaltyCards/91988887777').rewardsAvailable, 1);
+  assert.equal(syncCalls, 1);
+});
+
+test('placeOnlineOrder does not consume loyalty reward when table is disabled', async () => {
+  seed();
+  store.get('enterprises/ent-1').onlineStore.loyalty = LOYALTY_CONFIG;
+  store.set('enterprises/ent-1/tables/tbl-1', {
+    number: '1',
+    qrCodeSlug: 'mesa-1',
+    active: true,
+    acceptingOrders: false,
+  });
+  store.set('enterprises/ent-1/loyaltyCards/91988887777', {
+    phoneDigits: '91988887777',
+    stampsCount: 0,
+    pointsBalance: 50,
+    completedCycles: 1,
+    rewardsAvailable: 1,
+    rewardsRedeemed: 0,
+  });
+
+  await assert.rejects(
+    onlineOrders.placeOnlineOrder.run({
+      auth: { uid: 'c1', token: { phone_number: '+5591988887777' } },
+      data: {
+        ...ORDER_DATA,
+        deliveryType: 'table',
+        tableCode: 'mesa-1',
+        redeemLoyaltyReward: true,
+      },
+    }),
+    { code: 'failed-precondition', message: 'table_disabled' }
+  );
+
+  // Reward must remain untouched
+  assert.equal(store.get('enterprises/ent-1/loyaltyCards/91988887777').rewardsAvailable, 1);
+});

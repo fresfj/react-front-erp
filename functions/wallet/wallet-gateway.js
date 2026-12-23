@@ -357,10 +357,12 @@ async function issueCustomerWalletPass(request) {
     origins: baseUrl ? [baseUrl] : [],
   });
 
+  const nowIso = new Date().toISOString();
   await firestore.doc(`enterprises/${enterpriseId}/loyaltyCards/${phoneDigits}`).set(
     {
       googleObjectId: objectPayload.id,
-      updatedAt: new Date().toISOString(),
+      googleWalletIssuedAt: card.googleWalletIssuedAt || nowIso,
+      updatedAt: nowIso,
     },
     { merge: true }
   );
@@ -511,6 +513,28 @@ async function recordPosLoyaltyTransaction(request) {
   };
 }
 
+function assertCampaignSenderRole(request, enterpriseId) {
+  if (!request?.auth) {
+    throw new HttpsError('unauthenticated', 'Authentication required');
+  }
+  const cleanEnterprise = String(enterpriseId || '').trim();
+  if (!cleanEnterprise) {
+    throw new HttpsError('invalid-argument', 'enterpriseId is required');
+  }
+  const token = request.auth.token || {};
+  if (token.platformAdmin === true) {
+    return;
+  }
+  const role = String(token.role || '');
+  if (token.enterpriseId === cleanEnterprise && (role === 'admin' || role === 'gestor')) {
+    return;
+  }
+  throw new HttpsError(
+    'permission-denied',
+    'Apenas administradores ou gestores podem enviar campanhas push.'
+  );
+}
+
 async function sendWalletCampaign(request) {
   const firestore = db();
   const enterpriseId = String(request.data?.enterpriseId || '').trim();
@@ -518,7 +542,7 @@ async function sendWalletCampaign(request) {
   const message = String(request.data?.message || '').trim();
   const targetAudience = String(request.data?.targetAudience || '').trim();
 
-  await assertEnterprisePermission(firestore, request, enterpriseId, ['customers']);
+  assertCampaignSenderRole(request, enterpriseId);
 
   let res;
   try {
@@ -559,5 +583,6 @@ module.exports = {
   walletGatewayHttp,
   normalizeWalletGatewayPath,
   handleWalletGatewayRequest,
+  assertCampaignSenderRole,
   handlers,
 };

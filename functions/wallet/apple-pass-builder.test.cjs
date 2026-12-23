@@ -480,9 +480,16 @@ test('ensureAppleCardAuthToken generates, encrypts and reuses >=16 char auth tok
   });
   assert.ok(typeof token1 === 'string' && token1.length >= 16);
 
-  const savedDoc = db._store.get('enterprises/ent_1/loyaltyCards/11999998888');
-  assert.equal(savedDoc.appleSerialNumber, 'ent_1_11999998888');
-  assert.equal(decryptSmallSecret(savedDoc.appleAuthTokenEnc, hmacSecret), token1);
+  const savedCard = db._store.get('enterprises/ent_1/loyaltyCards/11999998888');
+  assert.equal(savedCard.appleSerialNumber, 'ent_1_11999998888');
+  assert.ok(typeof savedCard.appleWalletIssuedAt === 'string' && savedCard.appleWalletIssuedAt.length > 0);
+  assert.equal(savedCard.appleAuthTokenEnc, undefined);
+  assert.equal(savedCard.appleAuthTokenHash, undefined);
+
+  const savedSecret = db._store.get('enterprises/ent_1/secrets/wallet_11999998888');
+  assert.ok(savedSecret);
+  assert.equal(decryptSmallSecret(savedSecret.appleAuthTokenEnc, hmacSecret), token1);
+  assert.ok(typeof savedSecret.appleAuthTokenHash === 'string' && savedSecret.appleAuthTokenHash.length === 64);
 
   // Subsequent call returns exact same plaintext token
   const token2 = await ensureAppleCardAuthToken({

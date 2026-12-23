@@ -98,9 +98,58 @@ function verifyAppleDownloadToken(token, hmacSecret, nowMs = Date.now()) {
 }
 
 /**
- * Ensures `enterprises/{enterpriseId}/loyaltyCards/{phoneDigits}` has an encrypted
- * Apple PassKit auth token (`appleAuthTokenEnc`, >= 16 chars plaintext), its SHA-256 hash
- * (`appleAuthTokenHash`), and `appleSerialNumber`. Returns the plaintext token.
+ * Reads and decrypts the Apple PassKit auth token from the server-only
+ * `enterprises/{enterpriseId}/secrets/wallet_{phoneDigits}` document.
+ * Includes a read-only fallback to legacy `loyaltyCards/{phoneDigits}` docs.
+ */
+async function readAppleCardAuthToken({ db, enterpriseId, phoneDigits, hmacSecret }) {
+  const cleanEnterprise = String(enterpriseId || '').trim();
+  const cleanPhone = String(phoneDigits || '').trim();
+  const secret = String(hmacSecret || '');
+
+  if (!db || !cleanEnterprise || !cleanPhone || !secret) {
+    return null;
+  }
+
+  const secretRef = db.doc(`enterprises/${cleanEnterprise}/secrets/wallet_${cleanPhone}`);
+  const secretSnap = await secretRef.get();
+  const secretData = secretSnap && secretSnap.exists ? secretSnap.data() || {} : {};
+
+  if (typeof secretData.appleAuthTokenEnc === 'string' && secretData.appleAuthTokenEnc.trim()) {
+    try {
+      const decrypted = decryptSmallSecret(secretData.appleAuthTokenEnc, secret);
+      if (decrypted.length >= 16) {
+        return decrypted;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  // Read-only fallback for legacy docs that still had appleAuthTokenEnc on loyaltyCards
+  const cardRef = db.doc(`enterprises/${cleanEnterprise}/loyaltyCards/${cleanPhone}`);
+  const cardSnap = await cardRef.get();
+  const cardData = cardSnap && cardSnap.exists ? cardSnap.data() || {} : {};
+  if (typeof cardData.appleAuthTokenEnc === 'string' && cardData.appleAuthTokenEnc.trim()) {
+    try {
+      const decrypted = decryptSmallSecret(cardData.appleAuthTokenEnc, secret);
+      if (decrypted.length >= 16) {
+        return decrypted;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Ensures `enterprises/{enterpriseId}/secrets/wallet_{phoneDigits}` has an encrypted
+ * Apple PassKit auth token (`appleAuthTokenEnc`, >= 16 chars plaintext) and its SHA-256 hash
+ * (`appleAuthTokenHash`), while storing ONLY non-secret metadata (`appleSerialNumber`,
+ * `appleWalletIssuedAt`) on `enterprises/{enterpriseId}/loyaltyCards/{phoneDigits}`.
+ * Returns the plaintext token.
  */
 async function ensureAppleCardAuthToken({ db, enterpriseId, phoneDigits, hmacSecret }) {
   const cleanEnterprise = String(enterpriseId || '').trim();
@@ -112,25 +161,37 @@ async function ensureAppleCardAuthToken({ db, enterpriseId, phoneDigits, hmacSec
   }
 
   const serialNumber = `${cleanEnterprise}_${cleanPhone}`;
+  const secretRef = db.doc(`enterprises/${cleanEnterprise}/secrets/wallet_${cleanPhone}`);
   const cardRef = db.doc(`enterprises/${cleanEnterprise}/loyaltyCards/${cleanPhone}`);
-  const snap = await cardRef.get();
-  const existing = snap && snap.exists ? snap.data() || {} : {};
+  const [secretSnap, cardSnap] = await Promise.all([secretRef.get(), cardRef.get()]);
+  const existingSecret = secretSnap && secretSnap.exists ? secretSnap.data() || {} : {};
+  const existingCard = cardSnap && cardSnap.exists ? cardSnap.data() || {} : {};
+  const nowIso = new Date().toISOString();
 
-  if (typeof existing.appleAuthTokenEnc === 'string' && existing.appleAuthTokenEnc.trim()) {
+  if (
+    typeof existingSecret.appleAuthTokenEnc === 'string' &&
+    existingSecret.appleAuthTokenEnc.trim()
+  ) {
     try {
-      const decrypted = decryptSmallSecret(existing.appleAuthTokenEnc, secret);
+      const decrypted = decryptSmallSecret(existingSecret.appleAuthTokenEnc, secret);
       if (decrypted.length >= 16) {
-        const patch = {};
-        if (!existing.appleSerialNumber) {
-          patch.appleSerialNumber = serialNumber;
-        }
         const expectedHash = crypto.createHash('sha256').update(decrypted).digest('hex');
-        if (existing.appleAuthTokenHash !== expectedHash) {
-          patch.appleAuthTokenHash = expectedHash;
+        if (existingSecret.appleAuthTokenHash !== expectedHash) {
+          await secretRef.set(
+            { appleAuthTokenHash: expectedHash, updatedAt: nowIso },
+            { merge: true }
+          );
         }
-        if (Object.keys(patch).length > 0) {
-          patch.updatedAt = new Date().toISOString();
-          await cardRef.set(patch, { merge: true });
+        const cardPatch = {};
+        if (!existingCard.appleSerialNumber) {
+          cardPatch.appleSerialNumber = serialNumber;
+        }
+        if (!existingCard.appleWalletIssuedAt) {
+          cardPatch.appleWalletIssuedAt = nowIso;
+        }
+        if (Object.keys(cardPatch).length > 0) {
+          cardPatch.updatedAt = nowIso;
+          await cardRef.set(cardPatch, { merge: true });
         }
         return decrypted;
       }
@@ -142,17 +203,25 @@ async function ensureAppleCardAuthToken({ db, enterpriseId, phoneDigits, hmacSec
   const plainToken = crypto.randomBytes(16).toString('hex'); // 32 chars (>= 16)
   const appleAuthTokenEnc = encryptSmallSecret(plainToken, secret);
   const appleAuthTokenHash = crypto.createHash('sha256').update(plainToken).digest('hex');
-  const nowIso = new Date().toISOString();
 
-  await cardRef.set(
-    {
-      appleSerialNumber: existing.appleSerialNumber || serialNumber,
-      appleAuthTokenEnc,
-      appleAuthTokenHash,
-      updatedAt: nowIso,
-    },
-    { merge: true }
-  );
+  await Promise.all([
+    secretRef.set(
+      {
+        appleAuthTokenEnc,
+        appleAuthTokenHash,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    ),
+    cardRef.set(
+      {
+        appleSerialNumber: existingCard.appleSerialNumber || serialNumber,
+        appleWalletIssuedAt: existingCard.appleWalletIssuedAt || nowIso,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    ),
+  ]);
 
   return plainToken;
 }
@@ -241,6 +310,7 @@ module.exports = {
   DEFAULT_DOWNLOAD_TTL_MS,
   createAppleDownloadToken,
   verifyAppleDownloadToken,
+  readAppleCardAuthToken,
   ensureAppleCardAuthToken,
   pushApplePassUpdatesForCard,
 };

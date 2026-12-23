@@ -66,17 +66,49 @@ async function sendWalletCampaign({
   }
 
   const campaignsCol = db.collection(`enterprises/${cleanEnterprise}/walletCampaigns`);
-  const lastSnap = await campaignsCol.orderBy('sentAtMs', 'desc').limit(1).get();
-  if (lastSnap && !lastSnap.empty) {
-    const lastData = lastSnap.docs[0].data() || {};
-    const lastSentAtMs = Number(lastData.sentAtMs) || 0;
-    if (lastSentAtMs > 0 && nowMs - lastSentAtMs < CAMPAIGN_COOLDOWN_MS) {
-      return {
-        ok: false,
-        reason: 'campaign_rate_limited',
-        nextAllowedAtIso: new Date(lastSentAtMs + CAMPAIGN_COOLDOWN_MS).toISOString(),
-      };
+  const cooldownRef = db.doc(`enterprises/${cleanEnterprise}/walletCampaigns/_cooldown`);
+
+  // Atomically acquire 24h cooldown lock inside a transaction before dispatching pushes
+  const acquireLock = async () => {
+    if (typeof db.runTransaction === 'function') {
+      return db.runTransaction(async (tx) => {
+        const lockSnap = await tx.get(cooldownRef);
+        const lockData = lockSnap && lockSnap.exists ? lockSnap.data() || {} : {};
+        const lastSentAtMs = Number(lockData.lastSentAtMs) || 0;
+        if (lastSentAtMs > 0 && nowMs - lastSentAtMs < CAMPAIGN_COOLDOWN_MS) {
+          return {
+            ok: false,
+            reason: 'campaign_rate_limited',
+            nextAllowedAtIso: new Date(lastSentAtMs + CAMPAIGN_COOLDOWN_MS).toISOString(),
+          };
+        }
+        tx.set(cooldownRef, {
+          lastSentAtMs: nowMs,
+          lockedBy: String(actorUid || ''),
+          updatedAt: new Date(nowMs).toISOString(),
+        });
+        return { ok: true };
+      });
     }
+
+    const lastSnap = await campaignsCol.orderBy('sentAtMs', 'desc').limit(1).get();
+    if (lastSnap && !lastSnap.empty) {
+      const lastData = lastSnap.docs[0].data() || {};
+      const lastSentAtMs = Number(lastData.sentAtMs) || 0;
+      if (lastSentAtMs > 0 && nowMs - lastSentAtMs < CAMPAIGN_COOLDOWN_MS) {
+        return {
+          ok: false,
+          reason: 'campaign_rate_limited',
+          nextAllowedAtIso: new Date(lastSentAtMs + CAMPAIGN_COOLDOWN_MS).toISOString(),
+        };
+      }
+    }
+    return { ok: true };
+  };
+
+  const lockResult = await acquireLock();
+  if (!lockResult.ok) {
+    return lockResult;
   }
 
   const [entSnap, cardsSnap] = await Promise.all([

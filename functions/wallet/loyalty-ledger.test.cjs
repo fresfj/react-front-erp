@@ -348,8 +348,10 @@ test('earnLoyaltyForOrder credits once and is idempotent on duplicate sourceId',
   assert.equal(first.card.pointsBalance, 4);
   assert.equal(first.card.totalOrdersCount, 1);
   assert.equal(first.card.totalEligibleSpent, 45);
-  assert.equal(first.card.appleSerialNumber, 'ent-1_91988887777');
-  assert.equal(first.card.googleObjectId, '338800000001.card_ent-1_91988887777');
+  assert.equal(first.card.appleSerialNumber, null);
+  assert.equal(first.card.appleWalletIssuedAt, null);
+  assert.equal(first.card.googleObjectId, null);
+  assert.equal(first.card.googleWalletIssuedAt, null);
   assert.equal(verifySignedQrPayload(first.card.qrPayload, HMAC_SECRET).ok, true);
 
   // Second call with same sourceType + sourceId must NOT double-credit
@@ -555,6 +557,99 @@ test('reverseLoyaltyForOrder reverses earn, is idempotent, and clamps balances a
   assert.equal(clamped.card.pointsBalance, 0);
   assert.equal(clamped.card.rewardsAvailable, 0);
   assert.equal(clamped.card.totalEligibleSpent, 0);
+});
+
+test('reverseLoyaltyForOrder restores pre-wrap stampsCount when reversing a cycle-completing order', async () => {
+  const db = createMockFirestore({
+    'enterprises/ent-1/loyaltyCards/91988887777': {
+      phoneDigits: '91988887777',
+      customerName: 'Maria Silva',
+      cardCode: 'FID-AAAA-BBBB',
+      qrPayload: '',
+      stampsCount: 4,
+      pointsBalance: 40,
+      completedCycles: 0,
+      rewardsAvailable: 0,
+      rewardsRedeemed: 0,
+      totalOrdersCount: 4,
+      totalEligibleSpent: 200,
+      lastMessage: '',
+      lastUpdatedAt: '2026-12-20T00:00:00.000Z',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-20T00:00:00.000Z',
+    },
+  });
+
+  const earned = await earnLoyaltyForOrder({
+    db,
+    enterpriseId: 'ent-1',
+    phoneDigits: '91988887777',
+    customerName: 'Maria Silva',
+    sourceType: 'online_order',
+    sourceId: 'ord-cycle-5',
+    orderTotal: 50,
+    loyaltyConfig: BASE_LOYALTY_CONFIG, // stampsGoal: 5
+    storeName: 'Super Açaí',
+    hmacSecret: HMAC_SECRET,
+    actorUid: 'staff-1',
+  });
+  assert.equal(earned.card.stampsCount, 0);
+  assert.equal(earned.card.rewardsAvailable, 1);
+  assert.equal(earned.card.completedCycles, 1);
+
+  const reversed = await reverseLoyaltyForOrder({
+    db,
+    enterpriseId: 'ent-1',
+    phoneDigits: '91988887777',
+    sourceType: 'online_order',
+    sourceId: 'ord-cycle-5',
+    storeName: 'Super Açaí',
+    actorUid: 'staff-1',
+  });
+  assert.equal(reversed.ok, true);
+  assert.equal(reversed.card.stampsCount, 4);
+  assert.equal(reversed.card.rewardsAvailable, 0);
+  assert.equal(reversed.card.completedCycles, 0);
+});
+
+test('ensureOrBackfillLoyaltyCard writes per-order ledger docs preventing double-credit with earnLoyaltyForOrder', async () => {
+  const db = createMockFirestore({
+    'enterprises/ent-1/onlineOrders/ord-race-1': {
+      customerPhoneDigits: '91988887777',
+      status: 'accepted',
+      total: 40,
+      createdAt: '2026-12-20T10:00:00.000Z',
+    },
+  });
+
+  const card = await ensureOrBackfillLoyaltyCard({
+    db,
+    enterpriseId: 'ent-1',
+    phoneDigits: '91988887777',
+    customerName: 'Maria Silva',
+    loyaltyConfig: BASE_LOYALTY_CONFIG,
+    storeName: 'Super Açaí',
+    hmacSecret: HMAC_SECRET,
+  });
+  assert.equal(card.stampsCount, 1);
+  assert.equal(card.totalOrdersCount, 1);
+
+  // Subsequent earnLoyaltyForOrder for the same order must be a no-op (alreadyProcessed)
+  const earnAttempt = await earnLoyaltyForOrder({
+    db,
+    enterpriseId: 'ent-1',
+    phoneDigits: '91988887777',
+    customerName: 'Maria Silva',
+    sourceType: 'online_order',
+    sourceId: 'ord-race-1',
+    orderTotal: 40,
+    loyaltyConfig: BASE_LOYALTY_CONFIG,
+    storeName: 'Super Açaí',
+    hmacSecret: HMAC_SECRET,
+  });
+  assert.equal(earnAttempt.ok, true);
+  assert.equal(earnAttempt.alreadyProcessed, true);
+  assert.equal(earnAttempt.card.stampsCount, 1);
 });
 
 test('ensureOrBackfillLoyaltyCard backfills eligible online orders, ignores pending/rejected, and does not duplicate on second call', async () => {

@@ -275,13 +275,33 @@ async function loadPlatformWalletSecrets(db) {
   const normalized = normalizeWalletSecretsDoc(raw);
 
   if (!normalized.qrHmacSecret) {
-    const generated = crypto.randomBytes(32).toString('hex');
-    normalized.qrHmacSecret = generated;
-    if (docRef) {
-      const ts = nowIso();
-      await docRef.set({ qrHmacSecret: generated, updatedAt: ts }, { merge: true });
-      if (!normalized.updatedAt) {
-        normalized.updatedAt = ts;
+    if (docRef && typeof db.runTransaction === 'function') {
+      const resolvedSecret = await db.runTransaction(async (tx) => {
+        const txSnap = await tx.get(docRef);
+        const txRaw = txSnap && txSnap.exists ? txSnap.data() || {} : {};
+        const existingSecret =
+          typeof txRaw.qrHmacSecret === 'string' ? txRaw.qrHmacSecret.trim() : '';
+        if (existingSecret) {
+          return { secret: existingSecret, updatedAt: txRaw.updatedAt || null };
+        }
+        const generated = crypto.randomBytes(32).toString('hex');
+        const ts = nowIso();
+        tx.set(docRef, { qrHmacSecret: generated, updatedAt: ts }, { merge: true });
+        return { secret: generated, updatedAt: ts };
+      });
+      normalized.qrHmacSecret = resolvedSecret.secret;
+      if (!normalized.updatedAt && resolvedSecret.updatedAt) {
+        normalized.updatedAt = resolvedSecret.updatedAt;
+      }
+    } else {
+      const generated = crypto.randomBytes(32).toString('hex');
+      normalized.qrHmacSecret = generated;
+      if (docRef) {
+        const ts = nowIso();
+        await docRef.set({ qrHmacSecret: generated, updatedAt: ts }, { merge: true });
+        if (!normalized.updatedAt) {
+          normalized.updatedAt = ts;
+        }
       }
     }
   }

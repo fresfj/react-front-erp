@@ -29,7 +29,9 @@ export type LoyaltyCard = {
   lastMessage?: string;
   lastUpdatedAt?: string;
   appleSerialNumber?: string;
+  appleWalletIssuedAt?: string | null;
   googleObjectId?: string;
+  googleWalletIssuedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -290,7 +292,9 @@ function mapLoyaltyCard(id: string, data: Record<string, unknown>): LoyaltyCard 
     lastMessage: optStr(data.lastMessage),
     lastUpdatedAt: optStr(data.lastUpdatedAt),
     appleSerialNumber: optStr(data.appleSerialNumber),
+    appleWalletIssuedAt: optStr(data.appleWalletIssuedAt),
     googleObjectId: optStr(data.googleObjectId),
+    googleWalletIssuedAt: optStr(data.googleWalletIssuedAt),
     createdAt: optStr(data.createdAt),
     updatedAt: optStr(data.updatedAt),
   };
@@ -328,5 +332,7 @@ export async function listWalletCampaigns(
 ): Promise<WalletCampaignRecord[]> {
   const col = enterpriseCollection(enterpriseId, 'walletCampaigns');
   const snap = await getDocs(query(col, orderBy('sentAtMs', 'desc')));
-  return snap.docs.map((d) => mapWalletCampaign(d.id, d.data() as Record<string, unknown>));
+  return snap.docs
+    .filter((d) => d.id !== '_cooldown')
+    .map((d) => mapWalletCampaign(d.id, d.data() as Record<string, unknown>));
 }

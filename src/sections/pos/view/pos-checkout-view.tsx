@@ -471,11 +471,27 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
     [cart, totalOrderDiscount, effectiveDeliveryFee, surchargeAmount, enrichedPayments, user?.role]
   );
 
+  const { catalogGross, lineDiscountsTotal } = useMemo(() => {
+    let gross = 0;
+    let lineDisc = 0;
+    cart.forEach((item) => {
+      const qty = Math.max(0, Number(item.qty) || 0);
+      const price = Math.max(0, Number(item.unitPrice) || 0);
+      const itemGross = qty * price;
+      gross += itemGross;
+      lineDisc += Math.min(itemGross, Math.max(0, Number(item.lineDiscount) || 0));
+    });
+    return {
+      catalogGross: Math.round(gross * 100) / 100,
+      lineDiscountsTotal: Math.round(lineDisc * 100) / 100,
+    };
+  }, [cart]);
+
   const manualDiscountAllowed =
-    discountAmount === 0 ||
-    (cartSubtotal > 0
-      ? (discountAmount / cartSubtotal) * 100 <= summary.maxAllowedDiscountPercent + 0.0001
-      : true);
+    catalogGross > 0
+      ? ((lineDiscountsTotal + discountAmount) / catalogGross) * 100 <=
+        summary.maxAllowedDiscountPercent + 0.0001
+      : true;
 
   const effectiveDiscountAllowed =
     loyaltyDiscountAmount > 0 ? manualDiscountAllowed : summary.discountAllowed;
@@ -704,14 +720,27 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
         <Box sx={{ width: 160, typography: 'subtitle2' }}>{fCurrency(summary.subtotal)}</Box>
       </Stack>
 
-      <Stack direction="row">
-        <Box sx={{ color: 'text.secondary' }}>{t('pos.fields.discountAmount')}</Box>
-        <Box sx={{ width: 160, ...(summary.discountAmount > 0 && { color: 'error.main' }) }}>
-          {summary.discountAmount > 0
-            ? `- ${fCurrency(summary.discountAmount)} (${fPercent(summary.discountPercent)})`
-            : '—'}
-        </Box>
-      </Stack>
+      {(loyaltyDiscountAmount === 0 || discountAmount > 0) && (
+        <Stack direction="row">
+          <Box sx={{ color: 'text.secondary' }}>{t('pos.fields.discountAmount')}</Box>
+          <Box
+            sx={{
+              width: 160,
+              ...((loyaltyDiscountAmount > 0 ? discountAmount : summary.discountAmount) > 0 && {
+                color: 'error.main',
+              }),
+            }}
+          >
+            {loyaltyDiscountAmount > 0
+              ? `- ${fCurrency(discountAmount)} (${fPercent(
+                  summary.subtotal > 0 ? (discountAmount / summary.subtotal) * 100 : 0
+                )})`
+              : summary.discountAmount > 0
+                ? `- ${fCurrency(summary.discountAmount)} (${fPercent(summary.discountPercent)})`
+                : '—'}
+          </Box>
+        </Stack>
+      )}
 
       {appliedLoyaltyCard?.redeemReward &&
         (loyaltyDiscountAmount > 0 || Boolean(loyaltyRewardPreview.label)) && (

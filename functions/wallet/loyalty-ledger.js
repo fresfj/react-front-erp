@@ -237,27 +237,22 @@ function buildNewCardDoc({
     totalEligibleSpent: 0,
     lastMessage: '',
     lastUpdatedAt: nowIso,
-    appleSerialNumber: buildAppleSerialNumber(enterpriseId, phoneDigits),
-    googleObjectId: buildGoogleObjectId(issuerId, enterpriseId, phoneDigits),
+    appleSerialNumber: null,
+    appleWalletIssuedAt: null,
+    googleObjectId: null,
+    googleWalletIssuedAt: null,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
 }
 
-function patchMissingCardMetadata(existing, { enterpriseId, phoneDigits, customerName, hmacSecret, issuerId }) {
+function patchMissingCardMetadata(existing, { enterpriseId, phoneDigits, customerName, hmacSecret }) {
   const patch = {};
   const cardCode = existing.cardCode || generateCardCode(enterpriseId, phoneDigits);
   if (!existing.cardCode) patch.cardCode = cardCode;
 
   if (!existing.qrPayload && hmacSecret) {
     patch.qrPayload = buildSignedQrPayload({ enterpriseId, phoneDigits, cardCode, hmacSecret });
-  }
-  if (!existing.appleSerialNumber) {
-    patch.appleSerialNumber = buildAppleSerialNumber(enterpriseId, phoneDigits);
-  }
-  const expectedGoogleId = buildGoogleObjectId(issuerId, enterpriseId, phoneDigits);
-  if (!existing.googleObjectId || (issuerId && !String(existing.googleObjectId).startsWith(`${issuerId}.`))) {
-    patch.googleObjectId = expectedGoogleId;
   }
   if (!existing.customerName && customerName) {
     patch.customerName = String(customerName).trim();
@@ -355,12 +350,17 @@ async function earnLoyaltyForOrder({
       updatedAt: nowIso,
     };
 
+    const stampsBefore = Math.max(0, Number(baseCard.stampsCount) || 0);
+    const stampsGoalUsed = Math.max(1, Math.floor(Number(loyaltyConfig?.stampsGoal) || 10));
+
     const ledgerEntry = {
       phoneDigits: cleanPhone,
       type: 'earn',
       sourceType,
       sourceId: String(sourceId),
       orderTotal: roundMoney(safeTotal),
+      stampsBefore,
+      stampsGoalUsed,
       stampsDelta: calc.stampsDelta,
       pointsDelta: calc.pointsDelta,
       rewardsDelta: calc.rewardsDelta,
@@ -515,10 +515,20 @@ async function reverseLoyaltyForOrder({
     const pointsToReverse = Math.max(0, Number(earn.pointsDelta) || 0);
     const rewardsToReverse = Math.max(0, Number(earn.rewardsDelta) || 0);
     const orderTotalToReverse = Math.max(0, Number(earn.orderTotal) || 0);
+    const curStamps = Math.max(0, Number(currentCard.stampsCount) || 0);
+
+    let nextStamps = Math.max(0, curStamps - stampsToReverse);
+    if (rewardsToReverse > 0) {
+      if (curStamps === 0 && typeof earn.stampsBefore === 'number' && Number.isFinite(earn.stampsBefore)) {
+        nextStamps = Math.max(0, earn.stampsBefore);
+      } else if (typeof earn.stampsGoalUsed === 'number' && earn.stampsGoalUsed > 0) {
+        nextStamps = Math.max(0, curStamps + earn.stampsGoalUsed * rewardsToReverse - stampsToReverse);
+      }
+    }
 
     const nextCard = {
       ...currentCard,
-      stampsCount: Math.max(0, (Number(currentCard.stampsCount) || 0) - stampsToReverse),
+      stampsCount: nextStamps,
       pointsBalance: Math.max(0, (Number(currentCard.pointsBalance) || 0) - pointsToReverse),
       rewardsAvailable: Math.max(0, (Number(currentCard.rewardsAvailable) || 0) - rewardsToReverse),
       completedCycles: Math.max(0, (Number(currentCard.completedCycles) || 0) - rewardsToReverse),
@@ -607,7 +617,14 @@ async function ensureOrBackfillLoyaltyCard({
   );
 
   return db.runTransaction(async (tx) => {
-    const [cardSnap, backfillSnap] = await Promise.all([tx.get(cardRef), tx.get(backfillRef)]);
+    const orderLedgerRefs = eligibleOrders.map((order) =>
+      db.doc(`enterprises/${enterpriseId}/loyaltyLedger/online_order_${order.id}`)
+    );
+    const [cardSnap, backfillSnap, ...orderLedgerSnaps] = await Promise.all([
+      tx.get(cardRef),
+      tx.get(backfillRef),
+      ...orderLedgerRefs.map((ref) => tx.get(ref)),
+    ]);
 
     if (cardSnap.exists) {
       const existing = cardSnap.data() || {};
@@ -640,8 +657,16 @@ async function ensureOrBackfillLoyaltyCard({
     let totalStampsDelta = 0;
     let totalPointsDelta = 0;
     let totalRewardsDelta = 0;
+    const stampsGoalUsed = Math.max(1, Math.floor(Number(loyaltyConfig?.stampsGoal) || 10));
+    const perOrderLedgerWrites = [];
 
-    for (const order of eligibleOrders) {
+    for (let i = 0; i < eligibleOrders.length; i += 1) {
+      const order = eligibleOrders[i];
+      const existingOrderLedgerSnap = orderLedgerSnaps[i];
+      if (existingOrderLedgerSnap && existingOrderLedgerSnap.exists) {
+        continue;
+      }
+      const stampsBefore = Math.max(0, Number(card.stampsCount) || 0);
       const calc = applyEarnCalculation({
         card,
         loyaltyConfig,
@@ -653,6 +678,24 @@ async function ensureOrBackfillLoyaltyCard({
         totalStampsDelta += calc.stampsDelta;
         totalPointsDelta += calc.pointsDelta;
         totalRewardsDelta += calc.rewardsDelta;
+        perOrderLedgerWrites.push({
+          ref: orderLedgerRefs[i],
+          data: {
+            phoneDigits: cleanPhone,
+            type: 'earn',
+            sourceType: 'online_order',
+            sourceId: String(order.id),
+            orderTotal: roundMoney(Number(order.total) || 0),
+            stampsBefore,
+            stampsGoalUsed,
+            stampsDelta: calc.stampsDelta,
+            pointsDelta: calc.pointsDelta,
+            rewardsDelta: calc.rewardsDelta,
+            balanceAfter: buildBalanceAfter(card),
+            actorUid: 'system_backfill',
+            createdAt: nowIso,
+          },
+        });
       }
     }
 
@@ -660,6 +703,9 @@ async function ensureOrBackfillLoyaltyCard({
     card.updatedAt = nowIso;
 
     tx.set(cardRef, card);
+    for (const write of perOrderLedgerWrites) {
+      tx.set(write.ref, write.data);
+    }
     if (!backfillSnap.exists) {
       tx.set(backfillRef, {
         phoneDigits: cleanPhone,
