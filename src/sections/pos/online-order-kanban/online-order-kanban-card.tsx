@@ -241,6 +241,20 @@ export const OnlineOrderKanbanCardContent = memo(
           </Tooltip>
         </Stack>
 
+        {/* AI agent badge */}
+        {order.orderSource === 'mcp_agent' && (
+          <Box>
+            <Label
+              variant="soft"
+              color="info"
+              startIcon={<Iconify icon="solar:magic-stick-3-bold-duotone" width={14} />}
+              sx={{ height: 24, fontSize: 11 }}
+            >
+              {t('onlineOrders.kanban.aiAgent', { defaultValue: 'Agente IA' })}
+            </Label>
+          </Box>
+        )}
+
         {/* Scheduled badge */}
         {scheduledLabel && (
           <Box>

@@ -749,7 +749,14 @@
       "outsideHours": "Fuera del horario",
       "noOpenCash": "Caja cerrada — pedidos pausados"
     },
+    "aiDraft": {
+      "banner": "Pedido preparado por el Asistente IA — revíselo antes de confirmar",
+      "unavailable": "No se pudo abrir el pedido preparado por el asistente. El enlace puede haber vencido o el pedido ya fue confirmado. Revise sus pedidos antes de hacer otro.",
+      "alreadyConfirmed": "Este pedido ya fue confirmado por el asistente. Revíselo en Mis pedidos. Para hacer otro, vacíe la bolsa y empiece de nuevo."
+    },
     "checkoutSteps": {
+      "confirmAria": "Confirmar pedido: {{label}}",
+      "confirmTableAria": "Confirmar pedido de la mesa {{table}}: {{label}}",
       "bagTitle": "Tu bolsa",
       "deliveryTitle": "Entrega y programación",
       "paymentTitle": "Pago",
@@ -789,6 +796,7 @@
       "status": "Estado"
     },
     "kanban": {
+      "aiAgent": "Agente IA",
       "viewKanban": "Tablero Kanban",
       "viewList": "Lista",
       "columnFixed": "Columnas fijas",

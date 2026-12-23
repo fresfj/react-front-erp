@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 let store = new Map();
 let failPaths = new Set();
 let autoId = 0;
+let beforeTransaction = null;
 
 function snapOf(path) {
   const data = store.get(path);
@@ -61,6 +62,20 @@ const fakeDb = {
       commit: async () => ops.forEach((op) => op()),
     };
   },
+  runTransaction: async (fn) => {
+    beforeTransaction?.();
+    const writes = [];
+    const result = await fn({
+      get: (ref) => {
+        assert.equal(writes.length, 0, 'transaction reads must precede writes');
+        return ref.get();
+      },
+      set: (ref, data) => writes.push(() => write(ref.path, data)),
+      update: (ref, data) => writes.push(() => write(ref.path, data, { merge: true })),
+    });
+    writes.forEach((apply) => apply());
+    return result;
+  },
 };
 
 const firestorePath = require.resolve('firebase-admin/firestore');
@@ -91,6 +106,7 @@ const ADMIN_AUTH = { uid: 'u1', token: { enterpriseId: 'ent-1', role: 'admin' } 
 
 function seed() {
   failPaths = new Set();
+  beforeTransaction = null;
   store = new Map([
     ['publicStoreIndex/super-acai', { enterpriseId: 'ent-1', staleField: 'old' }],
     ['plans/pro', { code: 'pro', entitlements: ['online_orders'] }],
@@ -148,26 +164,65 @@ test('placeOnlineOrder confirms the matching draft', async () => {
   assert.equal(draft.confirmedOrderCode, result.code);
 });
 
-test('placeOnlineOrder leaves foreign, missing and already linked drafts untouched', async () => {
+const orderCount = () =>
+  [...store.keys()].filter((key) => key.startsWith('enterprises/ent-1/onlineOrders/')).length;
+
+test('placeOnlineOrder leaves foreign and missing drafts untouched', async () => {
   seed();
-  const foreign = { enterpriseId: 'ent-2', status: 'pending' };
-  const linked = { enterpriseId: 'ent-1', status: 'confirmed', confirmedOrderId: 'first' };
+  const foreign = { enterpriseId: 'ent-2', status: 'confirmed', confirmedOrderId: 'other' };
   store.set('onlineOrderDrafts/foreign', foreign);
-  store.set('onlineOrderDrafts/linked', linked);
-  for (const draftId of ['foreign', 'linked', 'missing']) {
+  for (const draftId of ['foreign', 'missing']) {
     const result = await onlineOrders.placeOnlineOrder.run({ data: { ...ORDER_DATA, draftId } });
     assert.ok(orderOf(result));
   }
   assert.deepEqual(store.get('onlineOrderDrafts/foreign'), foreign);
-  assert.deepEqual(store.get('onlineOrderDrafts/linked'), linked);
   assert.equal(store.has('onlineOrderDrafts/missing'), false);
 });
 
-test('a draft failure does not fail the order', async () => {
+test('placeOnlineOrder rejects a draft already confirmed or being confirmed', async () => {
+  for (const status of ['confirmed', 'confirming']) {
+    seed();
+    const draft = { enterpriseId: 'ent-1', status };
+    store.set('onlineOrderDrafts/d1', draft);
+    await assert.rejects(
+      onlineOrders.placeOnlineOrder.run({ data: { ...ORDER_DATA, draftId: 'd1' } }),
+      { code: 'already-exists', message: 'draft_already_confirmed' }
+    );
+    assert.equal(orderCount(), 0);
+    assert.deepEqual(store.get('onlineOrderDrafts/d1'), draft);
+  }
+});
+
+test('placeOnlineOrder rejects a draft claimed by the chat while the order is validated', async () => {
+  seed();
+  store.set('onlineOrderDrafts/d1', { enterpriseId: 'ent-1', status: 'pending' });
+  beforeTransaction = () => {
+    store.get('onlineOrderDrafts/d1').status = 'confirming';
+  };
+  await assert.rejects(
+    onlineOrders.placeOnlineOrder.run({ data: { ...ORDER_DATA, draftId: 'd1' } }),
+    { code: 'already-exists', message: 'draft_already_confirmed' }
+  );
+  assert.equal(orderCount(), 0);
+});
+
+test('submitting the same draft twice creates a single order', async () => {
+  seed();
+  store.set('onlineOrderDrafts/d1', { enterpriseId: 'ent-1', status: 'pending' });
+  const place = () => onlineOrders.placeOnlineOrder.run({ data: { ...ORDER_DATA, draftId: 'd1' } });
+  await place();
+  await assert.rejects(place(), { code: 'already-exists' });
+  assert.equal(orderCount(), 1);
+});
+
+test('no order is created when the draft status cannot be read', async () => {
   seed();
   failPaths.add('onlineOrderDrafts/d1');
-  const result = await onlineOrders.placeOnlineOrder.run({ data: { ...ORDER_DATA, draftId: 'd1' } });
-  assert.ok(orderOf(result));
+  await assert.rejects(
+    onlineOrders.placeOnlineOrder.run({ data: { ...ORDER_DATA, draftId: 'd1' } }),
+    /unavailable/
+  );
+  assert.equal(orderCount(), 0);
 });
 
 test('upsertOnlineStoreConfig replaces the index with the enriched summary', async () => {

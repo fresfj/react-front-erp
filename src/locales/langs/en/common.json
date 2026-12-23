@@ -749,7 +749,14 @@
       "outsideHours": "Outside opening hours",
       "noOpenCash": "Cash register closed — orders paused"
     },
+    "aiDraft": {
+      "banner": "Order prepared by the AI Assistant — review it before confirming",
+      "unavailable": "We could not open the order prepared by the assistant. The link may have expired or the order was already confirmed. Check your orders before placing another one.",
+      "alreadyConfirmed": "This order was already confirmed by the assistant. Check My orders. To place another one, clear the bag and start again."
+    },
     "checkoutSteps": {
+      "confirmAria": "Confirm order: {{label}}",
+      "confirmTableAria": "Confirm order for table {{table}}: {{label}}",
       "bagTitle": "Your bag",
       "deliveryTitle": "Delivery & scheduling",
       "paymentTitle": "Payment",
@@ -789,6 +796,7 @@
       "status": "Status"
     },
     "kanban": {
+      "aiAgent": "AI Agent",
       "viewKanban": "Kanban Board",
       "viewList": "List",
       "columnFixed": "Fixed columns",

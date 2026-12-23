@@ -69,7 +69,12 @@ export type OnlineOrderPaymentChannel = 'online' | 'on_delivery';
 export type OnlineOrderPaymentStatus = 'awaiting_confirmation' | 'confirmed' | 'pay_on_delivery';
 
 export type OnlineOrderDeliveryType = 'pickup' | 'delivery' | 'table';
-export type OnlineOrderSource = 'online_catalog' | 'table_qr' | 'waiter' | 'whatsapp';
+export type OnlineOrderSource =
+  | 'online_catalog'
+  | 'table_qr'
+  | 'waiter'
+  | 'whatsapp'
+  | 'mcp_agent';
 
 export type OrderUtmAttribution = {
   source?: string;
@@ -217,6 +222,34 @@ export type PlaceOnlineOrderInput = {
   scheduledFor?: string;
   origin?: string;
   utm?: OrderUtmAttribution;
+  /** Rascunho do agente IA que originou a sacola; o servidor impede confirmá-lo duas vezes. */
+  draftId?: string;
+};
+
+/** Retorno de `getOnlineOrderDraft`: campos não preenchidos pelo agente chegam como `null`. */
+export type OnlineOrderDraftPayload = {
+  draftId: string;
+  slug: string;
+  deliveryType: 'pickup' | 'delivery';
+  paymentMethod?: OnlinePayOnDeliveryMethod | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  customerAddress?: string | null;
+  customerAddressFields?: PlaceOnlineOrderInput['customerAddressFields'] | null;
+  notes?: string | null;
+  items: Array<{
+    productId: string;
+    name: string;
+    qty: number;
+    unitPrice: number;
+    lineTotal: number;
+    notes?: string;
+    complements?: SelectedProductComplement[];
+  }>;
+  warnings: string[];
+  subtotal: number;
+  deliveryFee: number;
+  total: number;
 };
 
 export type PublicCustomerLookupResult = {
@@ -387,7 +420,8 @@ export function mapOnlineOrder(id: string, data: Record<string, unknown>): Onlin
     orderSource:
       data.orderSource === 'table_qr' ||
       data.orderSource === 'waiter' ||
-      data.orderSource === 'whatsapp'
+      data.orderSource === 'whatsapp' ||
+      data.orderSource === 'mcp_agent'
         ? data.orderSource
         : 'online_catalog',
     requestedByType: data.requestedByType === 'waiter' ? 'waiter' : 'customer',
@@ -482,6 +516,17 @@ export function placeOnlineOrderCf(
   input: PlaceOnlineOrderInput
 ): Promise<{ orderId: string; code: string }> {
   return call<PlaceOnlineOrderInput, { orderId: string; code: string }>('placeOnlineOrder', input);
+}
+
+/** `null` quando o rascunho não existe, expirou, é de outra loja ou já foi confirmado. */
+export function getOnlineOrderDraftCf(
+  slug: string,
+  draftId: string
+): Promise<OnlineOrderDraftPayload | null> {
+  return call<
+    { action: 'getOnlineOrderDraft'; slug: string; draftId: string },
+    OnlineOrderDraftPayload | null
+  >('erpActions', { action: 'getOnlineOrderDraft', slug, draftId });
 }
 
 export function acceptOnlineOrderCf(

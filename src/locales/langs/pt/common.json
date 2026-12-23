@@ -749,7 +749,14 @@
       "outsideHours": "Fora do horário de funcionamento",
       "noOpenCash": "Caixa fechado — pedidos pausados"
     },
+    "aiDraft": {
+      "banner": "Pedido pré-montado pelo Assistente IA — revise antes de confirmar",
+      "unavailable": "Não foi possível abrir o pedido montado pelo assistente. O link pode ter expirado ou o pedido já foi confirmado. Confira seus pedidos antes de fazer outro.",
+      "alreadyConfirmed": "Este pedido já foi confirmado pelo assistente. Confira em Meus pedidos. Para fazer outro, limpe a sacola e monte um novo."
+    },
     "checkoutSteps": {
+      "confirmAria": "Confirmar pedido: {{label}}",
+      "confirmTableAria": "Confirmar pedido da mesa {{table}}: {{label}}",
       "bagTitle": "Sua sacola",
       "deliveryTitle": "Entrega e agendamento",
       "paymentTitle": "Pagamento",
@@ -789,6 +796,7 @@
       "status": "Status"
     },
     "kanban": {
+      "aiAgent": "Agente IA",
       "viewKanban": "Painel Kanban",
       "viewList": "Lista",
       "columnFixed": "Colunas fixas",

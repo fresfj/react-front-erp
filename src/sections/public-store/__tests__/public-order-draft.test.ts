@@ -1,0 +1,140 @@
+import type { OnlineOrderDraftPayload } from 'src/api/firestore/online-orders';
+
+import { vi, it, expect, describe, afterEach, beforeEach } from 'vitest';
+
+import {
+  saveLinkedDraftId,
+  readLinkedDraftId,
+  clearLinkedDraftId,
+  mapDraftToCartLines,
+  resolveDraftPayment,
+  resolveDraftDeliveryType,
+} from '../public-order-draft';
+
+// ----------------------------------------------------------------------
+
+const DRAFT: OnlineOrderDraftPayload = {
+  draftId: 'd-1',
+  slug: 'super-acai',
+  deliveryType: 'delivery',
+  items: [
+    {
+      productId: 'p1',
+      name: 'Açaí 500ml',
+      qty: 2,
+      unitPrice: 25,
+      lineTotal: 50,
+      notes: 'Sem banana',
+      complements: [
+        {
+          groupId: 'g1',
+          groupName: 'Adicionais',
+          optionId: 'o1',
+          optionName: 'Granola',
+          qty: 1,
+          unitPrice: 3,
+        },
+      ],
+    },
+  ],
+  warnings: ['Preço atualizado'],
+  subtotal: 50,
+  deliveryFee: 6,
+  total: 56,
+};
+
+describe('mapDraftToCartLines', () => {
+  it('hydrates cart lines preserving complements, notes and catalog imageUrl', () => {
+    const lines = mapDraftToCartLines(DRAFT, [
+      { id: 'p1', name: 'Açaí 500ml', salePrice: 22, imageUrl: 'https://img/p1.webp' },
+    ]);
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0].qty).toBe(2);
+    expect(lines[0].imageUrl).toBe('https://img/p1.webp');
+    expect(lines[0].complements?.[0].optionName).toBe('Granola');
+    expect(lines[0].notes).toBe('Sem banana');
+  });
+
+  it('keeps the draft unit price and splits the base price from the complements', () => {
+    const [line] = mapDraftToCartLines(DRAFT, []);
+
+    expect(line.unitPrice).toBe(25);
+    expect(line.baseUnitPrice).toBe(22);
+    expect(line.imageUrl).toBeUndefined();
+  });
+
+  it('gives each combination its own key and merges identical ones', () => {
+    const [item] = DRAFT.items;
+    const lines = mapDraftToCartLines(
+      { ...DRAFT, items: [item, { ...item, notes: 'Com banana' }, { ...item, qty: 1 }] },
+      []
+    );
+
+    expect(lines.map((l) => l.qty)).toEqual([3, 2]);
+    expect(new Set(lines.map((l) => l.lineKey)).size).toBe(2);
+  });
+});
+
+describe('resolveDraftPayment', () => {
+  const store = {
+    pixKey: 'chave',
+    acceptOnlinePix: true,
+    paymentMethodsOnDelivery: ['cash' as const, 'pix' as const],
+  };
+
+  it('uses online PIX in the online checkout and on-delivery PIX at the table', () => {
+    expect(resolveDraftPayment('pix', store, false)).toEqual({ channel: 'online', method: 'pix' });
+    expect(resolveDraftPayment('pix', store, true)).toEqual({
+      channel: 'on_delivery',
+      method: 'pix',
+    });
+  });
+
+  it('ignores missing or unaccepted methods', () => {
+    expect(resolveDraftPayment('cash', store, false)?.channel).toBe('on_delivery');
+    expect(resolveDraftPayment('credit_card', store, false)).toBeNull();
+    expect(resolveDraftPayment(null, store, false)).toBeNull();
+  });
+});
+
+describe('resolveDraftDeliveryType', () => {
+  it('only returns a type the store still accepts', () => {
+    const store = { acceptDelivery: false, acceptPickup: true };
+    expect(resolveDraftDeliveryType('pickup', store)).toBe('pickup');
+    expect(resolveDraftDeliveryType('delivery', store)).toBeNull();
+  });
+});
+
+describe('linked draft storage', () => {
+  beforeEach(() => {
+    const map = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => map.set(key, value),
+      removeItem: (key: string) => map.delete(key),
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('isolates the online cart from each table', () => {
+    saveLinkedDraftId('super-acai', '', 'd-1');
+    saveLinkedDraftId('super-acai', '5', 'd-2');
+    clearLinkedDraftId('super-acai', '');
+
+    expect(readLinkedDraftId('super-acai', '')).toBeNull();
+    expect(readLinkedDraftId('super-acai', '5')).toBe('d-2');
+  });
+
+  it('never throws when storage is blocked', () => {
+    const blocked = () => {
+      throw new Error('denied');
+    };
+    vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked, removeItem: blocked });
+
+    expect(() => saveLinkedDraftId('super-acai', '', 'd-1')).not.toThrow();
+    expect(() => clearLinkedDraftId('super-acai', '')).not.toThrow();
+    expect(readLinkedDraftId('super-acai', '')).toBeNull();
+  });
+});

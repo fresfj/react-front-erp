@@ -11,6 +11,8 @@ import { PUBLIC_STORE_MAX_WIDTH } from '../public-store-helpers';
 export type CheckoutStepperFooterProps = {
   activeStep: 0 | 1 | 2 | 3;
   ctaLabel: string;
+  /** Nome acessível do botão final (passo 3), que envia o pedido. */
+  confirmAriaLabel: string;
   loading?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -24,10 +26,13 @@ const IS_IPHONE =
 export function CheckoutStepperFooter({
   activeStep,
   ctaLabel,
+  confirmAriaLabel,
   loading = false,
   disabled = false,
   onClick,
 }: CheckoutStepperFooterProps) {
+  const isConfirmStep = activeStep === 3;
+
   return (
     <Box
       sx={{
@@ -117,6 +122,8 @@ export function CheckoutStepperFooter({
           loading={loading}
           disabled={disabled}
           onClick={onClick}
+          data-ai-action={isConfirmStep ? 'confirm-order' : undefined}
+          aria-label={isConfirmStep ? confirmAriaLabel : undefined}
           sx={{
             borderRadius: 1.5,
             py: 1.5,

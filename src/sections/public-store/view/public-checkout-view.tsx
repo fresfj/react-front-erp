@@ -1,11 +1,12 @@
 import type {
   PublicStorefront,
+  OnlineOrderDraftPayload,
   PublicStorefrontProduct,
   OnlinePayOnDeliveryMethod,
 } from 'src/api/firestore/online-orders';
 
-import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
+import { useParams, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -29,6 +30,7 @@ import { formatCep, digitsOnly, formatPhoneBr, isCompletePhoneBr } from 'src/uti
 import { useTranslate } from 'src/locales';
 import {
   placeOnlineOrderCf,
+  getOnlineOrderDraftCf,
   lookupPublicCustomerByPhoneCf,
 } from 'src/api/firestore/online-orders';
 
@@ -74,6 +76,15 @@ import {
   upsertPublicCustomerAddress,
   getDefaultPublicCustomerAddress,
 } from '../public-customer-profile';
+import {
+  saveLinkedDraftId,
+  readLinkedDraftId,
+  clearLinkedDraftId,
+  mapDraftToCartLines,
+  resolveDraftPayment,
+  mapDraftToSavedAddress,
+  resolveDraftDeliveryType,
+} from '../public-order-draft';
 
 import type { PublicCartLine } from '../public-cart-context';
 import type { SavedCustomerAddress } from '../public-customer-profile';
@@ -105,6 +116,18 @@ export function PublicCheckoutView() {
     refreshStorefront,
   } = usePublicStorefront(slug, { initialStore: stateStore });
   const [submitting, setSubmitting] = useState(false);
+
+  // Rascunho montado por agente IA (?draft=<draftId>)
+  const [searchParams] = useSearchParams();
+  const draftIdParam = (searchParams.get('draft') || '').trim();
+  const [draftResult, setDraftResult] = useState<{
+    id: string;
+    draft: OnlineOrderDraftPayload | null;
+  } | null>(null);
+  const [linkedDraftId, setLinkedDraftId] = useState(() =>
+    readLinkedDraftId(slug, activeTableCode)
+  );
+  const hydratingDraft = Boolean(draftIdParam) && draftResult?.id !== draftIdParam;
 
   // Stepper state
   const [activeStep, setActiveStep] = useState<0 | 1 | 2 | 3>(0);
@@ -318,7 +341,8 @@ export function PublicCheckoutView() {
       if (!localProfile?.fullName && (verified.fullName || verified.firstName)) {
         setCustomerName((prev) => prev || verified.fullName || verified.firstName || '');
       }
-      if (!localProfile?.addresses.length) {
+      // Com ?draft=, a hidratação do rascunho decide se ainda precisa desta busca.
+      if (!localProfile?.addresses.length && !draftIdParam) {
         handleLookupCustomer(verified.phoneDigits);
       }
     }
@@ -345,6 +369,106 @@ export function PublicCheckoutView() {
       }
     }
   }, [isTableMode, store]);
+
+  const applyDraft = (draft: OnlineOrderDraftPayload) => {
+    if (!store) return;
+
+    // Mesmo rascunho já aberto nesta aba: preserva as edições feitas na sacola.
+    const alreadyInCart =
+      cart.lines.length > 0 && readLinkedDraftId(slug, activeTableCode) === draft.draftId;
+    if (!alreadyInCart) {
+      cart.replaceLines(mapDraftToCartLines(draft, store.products));
+    }
+    saveLinkedDraftId(slug, activeTableCode, draft.draftId);
+    setLinkedDraftId(draft.draftId);
+
+    if (draft.customerName) setCustomerName(draft.customerName);
+    if (draft.customerPhone) setCustomerPhone(formatPhoneBr(draft.customerPhone));
+    if (draft.notes) setOrderNotes(draft.notes);
+
+    const payment = resolveDraftPayment(draft.paymentMethod, store, isTableMode);
+    if (payment) {
+      setPaymentChannel(payment.channel);
+      setPaymentMethod(payment.method);
+    }
+
+    if (isTableMode) return;
+
+    const draftDeliveryType = resolveDraftDeliveryType(draft.deliveryType, store);
+    if (draftDeliveryType) setDeliveryType(draftDeliveryType);
+
+    const address = mapDraftToSavedAddress(draft);
+    if (!address) return;
+
+    setSavedAddresses((prev) => {
+      const isSaved = prev.some(
+        (saved) =>
+          saved.street === address.street &&
+          saved.number === address.number &&
+          (saved.complement || '') === (address.complement || '') &&
+          saved.neighborhood === address.neighborhood &&
+          saved.city === address.city
+      );
+      return isSaved ? prev : [address, ...prev];
+    });
+    applySavedAddressToForm(address);
+
+    const { lat, lng } = draft.customerAddressFields ?? {};
+    if (typeof lat === 'number' && typeof lng === 'number') {
+      setAddressCoords({ lat, lng });
+      lastGeocodedQueryRef.current = buildAddressSearchQuery({
+        street: address.street,
+        number: address.number,
+        neighborhood: address.neighborhood,
+        city: address.city,
+        state: address.state,
+        cep: digitsOnly(address.cep),
+      });
+    } else {
+      setAddressCoords(null);
+    }
+  };
+
+  const storeReady = Boolean(store);
+
+  useEffect(() => {
+    if (!storeReady || !draftIdParam) return undefined;
+    let active = true;
+
+    const hydrateDraft = async () => {
+      const draft = await getOnlineOrderDraftCf(slug, draftIdParam).catch(() => null);
+      if (!active) return;
+
+      // Completa com o cadastro o que o rascunho não trouxe; os dados do rascunho prevalecem.
+      const verified = getVerifiedPublicCustomer(slug);
+      const isComplete = Boolean(draft?.customerName && draft.customerAddressFields?.street);
+      if (
+        verified &&
+        !isComplete &&
+        !loadPublicCustomerProfile(slug, verified.phoneDigits)?.addresses.length
+      ) {
+        await handleLookupCustomer(verified.phoneDigits);
+        if (!active) return;
+      }
+
+      if (draft) applyDraft(draft);
+      setDraftResult({ id: draftIdParam, draft });
+    };
+
+    hydrateDraft();
+    return () => {
+      active = false;
+    };
+    // Roda uma vez por rascunho: atualizações da vitrine não podem sobrescrever edições do cliente.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, draftIdParam, storeReady]);
+
+  // Sacola esvaziada: o próximo pedido não tem mais relação com o rascunho.
+  useEffect(() => {
+    if (!linkedDraftId || hydratingDraft || cart.lines.length > 0) return;
+    clearLinkedDraftId(slug, activeTableCode);
+    setLinkedDraftId(null);
+  }, [activeTableCode, cart.lines.length, hydratingDraft, linkedDraftId, slug]);
 
   useEffect(() => {
     if (storeError) {
@@ -688,6 +812,7 @@ export function PublicCheckoutView() {
         notes: finalNotes || undefined,
         origin: typeof window !== 'undefined' ? window.location.origin : undefined,
         utm: readStoredUtm(slug),
+        draftId: linkedDraftId || undefined,
       });
 
       try {
@@ -750,6 +875,7 @@ export function PublicCheckoutView() {
         })),
       });
 
+      clearLinkedDraftId(slug, activeTableCode);
       cart.clear();
       navigate(paths.publicStore.order(slug, result.orderId), {
         state: {
@@ -759,7 +885,13 @@ export function PublicCheckoutView() {
         },
       });
     } catch (error) {
-      toast.error(getFirebaseErrorMessage(error, t('publicStore.placeError')));
+      const isDraftConfirmed =
+        error instanceof Error && error.message.includes('draft_already_confirmed');
+      toast.error(
+        isDraftConfirmed
+          ? t('publicStore.aiDraft.alreadyConfirmed')
+          : getFirebaseErrorMessage(error, t('publicStore.placeError'))
+      );
       refreshStorefront({ silent: true });
     } finally {
       setSubmitting(false);
@@ -1002,6 +1134,10 @@ export function PublicCheckoutView() {
     );
   }
 
+  if (hydratingDraft) {
+    return <CheckoutSkeleton />;
+  }
+
   const isFooterDisabled =
     cart.itemCount === 0 ||
     (activeStep === 0 && isBelowMinOrder) ||
@@ -1072,6 +1208,22 @@ export function PublicCheckoutView() {
           pt: { xs: 2, sm: 3 },
         }}
       >
+        {draftResult && (
+          <Alert
+            severity={draftResult.draft ? 'info' : 'warning'}
+            sx={{ mb: 2.5, maxWidth: 680, mx: 'auto', borderRadius: 1.5 }}
+          >
+            {draftResult.draft
+              ? t('publicStore.aiDraft.banner')
+              : t('publicStore.aiDraft.unavailable')}
+            {Boolean(draftResult.draft?.warnings.length) && (
+              <Box component="ul" sx={{ m: 0, mt: 0.75, pl: 2.5 }}>
+                {draftResult.draft?.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+              </Box>
+            )}
+          </Alert>
+        )}
+
         {cart.itemCount === 0 ? (
           <Card
             sx={{
@@ -1263,6 +1415,14 @@ export function PublicCheckoutView() {
         <CheckoutStepperFooter
           activeStep={activeStep}
           ctaLabel={footerCtaLabel}
+          confirmAriaLabel={
+            isTableMode
+              ? t('publicStore.checkoutSteps.confirmTableAria', {
+                  table: activeTableCode,
+                  label: footerCtaLabel,
+                })
+              : t('publicStore.checkoutSteps.confirmAria', { label: footerCtaLabel })
+          }
           loading={activeStep === 3 && submitting}
           disabled={isFooterDisabled}
           onClick={handleNextStep}

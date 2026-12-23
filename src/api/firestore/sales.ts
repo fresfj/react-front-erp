@@ -29,6 +29,7 @@ export type SaleOrderSource =
   | 'table_qr'
   | 'waiter'
   | 'whatsapp'
+  | 'mcp_agent'
   | 'order_manager';
 
 // ----------------------------------------------------------------------
@@ -200,6 +201,7 @@ function mapSale(id: string, data: Record<string, unknown>): Sale {
       data.orderSource === 'table_qr' ||
       data.orderSource === 'waiter' ||
       data.orderSource === 'whatsapp' ||
+      data.orderSource === 'mcp_agent' ||
       data.orderSource === 'order_manager'
         ? data.orderSource
         : undefined,

@@ -672,26 +672,19 @@ exports.getPublicStorefront = onCall(async (request) => {
 
 const LOW_CPU_CALLABLE_OPTS = { maxInstances: 2, memory: '256MiB', concurrency: 1 };
 
-// Vincula o rascunho do agente IA ao pedido criado. Nunca derruba o pedido.
-async function markOrderDraftConfirmed(rawDraftId, { enterpriseId, orderId, code }) {
+function draftRefOf(rawDraftId) {
   const draftId = String(rawDraftId || '').trim();
-  if (!draftId) return;
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(draftId)) return;
-  try {
-    const draftRef = db().doc(`onlineOrderDrafts/${draftId}`);
-    const draftSnap = await draftRef.get();
-    if (!draftSnap.exists) return;
-    const draft = draftSnap.data() || {};
-    if (draft.enterpriseId !== enterpriseId || draft.confirmedOrderId) return;
-    await draftRef.update({
-      status: 'confirmed',
-      confirmedOrderId: orderId,
-      confirmedOrderCode: code,
-      updatedAt: nowIso(),
-    });
-  } catch (draftErr) {
-    console.warn('markOrderDraftConfirmed skipped:', draftErr?.message || draftErr);
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(draftId) ? db().doc(`onlineOrderDrafts/${draftId}`) : null;
+}
+
+/** Retorna se o rascunho pertence à loja; lança se ele já virou (ou está virando) pedido. */
+function assertDraftNotConfirmed(draftSnap, enterpriseId) {
+  const draft = draftSnap.exists ? draftSnap.data() || {} : null;
+  if (!draft || draft.enterpriseId !== enterpriseId) return false;
+  if (draft.status === 'confirmed' || draft.status === 'confirming') {
+    throw new HttpsError('already-exists', 'draft_already_confirmed');
   }
+  return true;
 }
 
 // `options` só é preenchido por código do servidor (ex.: MCP). `data` vem do cliente:
@@ -702,6 +695,9 @@ async function placeOnlineOrderInternal(data, options = {}) {
   if (!ctx.isOpen) {
     throw new HttpsError('failed-precondition', ctx.closedReason || 'store_closed');
   }
+
+  const draftRef = draftRefOf(data?.draftId);
+  if (draftRef) assertDraftNotConfirmed(await draftRef.get(), ctx.enterpriseId);
 
   const rawDeliveryType = data?.deliveryType;
   const deliveryType =
@@ -1053,14 +1049,23 @@ async function placeOnlineOrderInternal(data, options = {}) {
   if (options.orderId) {
     // Id reservado: `create` falha se o pedido já existir, impedindo duplicidade em retentativas.
     await ref.create(docData);
+  } else if (draftRef) {
+    // Reconfere o rascunho na mesma transação do pedido: o chat pode tê-lo confirmado nesse meio-tempo.
+    await db().runTransaction(async (tx) => {
+      const ownsDraft = assertDraftNotConfirmed(await tx.get(draftRef), ctx.enterpriseId);
+      tx.set(ref, docData);
+      if (ownsDraft) {
+        tx.update(draftRef, {
+          status: 'confirmed',
+          confirmedOrderId: ref.id,
+          confirmedOrderCode: code,
+          updatedAt: timestamp,
+        });
+      }
+    });
   } else {
     await ref.set(docData);
   }
-  await markOrderDraftConfirmed(data?.draftId, {
-    enterpriseId: ctx.enterpriseId,
-    orderId: ref.id,
-    code,
-  });
 
   // Incremento não-bloqueante da telemetria diária da vitrine (ordersPlaced + products.*.orders)
   try {
