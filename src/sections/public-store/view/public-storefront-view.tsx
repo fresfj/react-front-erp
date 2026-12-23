@@ -1557,6 +1557,15 @@ export function PublicStorefrontView() {
             <BottomNavigationAction
               value="cart"
               data-ai-action="open-checkout"
+              aria-label={
+                cart.itemCount > 0
+                  ? isTableMode
+                    ? `Enviar pedido da mesa, ${fCurrency(cart.subtotal)}`
+                    : `Abrir sacola e finalizar pedido, ${fCurrency(cart.subtotal)}`
+                  : isTableMode
+                    ? 'Abrir sacola da mesa'
+                    : 'Abrir sacola'
+              }
               label={
                 cart.itemCount > 0
                   ? isTableMode

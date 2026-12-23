@@ -293,6 +293,8 @@ export function PublicTableOrderDialog({
             variant="contained"
             color="primary"
             loading={submitting}
+            data-ai-action="confirm-order"
+            aria-label={`Enviar pedido da mesa para a cozinha, ${fCurrency(subtotal)}`}
             startIcon={<Iconify icon="solar:fire-bold-duotone" />}
             sx={{ fontWeight: 800 }}
           >
