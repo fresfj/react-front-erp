@@ -1385,14 +1385,14 @@
       "adoptionRate": "Presente em {{rate}} dos pedidos"
     },
     "funnel": {
-      "title": "Funil do Cardápio Digital",
-      "subheader": "Jornada do cliente da abertura do link até a confirmação do pedido",
+      "title": "Funil de conversão",
+      "subheader": "Só o cardápio digital, do visitante à compra. As outras plataformas não entram.",
       "steps": {
-        "menu_view": "Visitas ao cardápio",
-        "product_view": "Visualizaram um produto",
-        "add_to_cart": "Adicionaram à sacola",
-        "checkout_start": "Iniciaram o checkout",
-        "order_completed": "Pedidos concluídos"
+        "menu_view": "Visitantes",
+        "product_view": "Visualizações de produtos",
+        "add_to_cart": "Adições ao carrinho",
+        "checkout_start": "Inícios de checkout",
+        "order_completed": "Compras realizadas"
       },
       "fromPrevious": "{{rate}} da etapa anterior",
       "fromStart": "{{rate}} do início",

@@ -3,18 +3,17 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
+import Tooltip from '@mui/material/Tooltip';
+import { useTheme } from '@mui/material/styles';
 import CardHeader from '@mui/material/CardHeader';
 import Typography from '@mui/material/Typography';
-import LinearProgress from '@mui/material/LinearProgress';
 
 import { paths } from 'src/routes/paths';
 
-import { fNumber, fPercent } from 'src/utils/format-number';
+import { fNumber } from 'src/utils/format-number';
 
 import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
-
-import { Label } from 'src/components/label';
 
 import { ScopeChip } from './scope-chip';
 import { ActionableEmptyState } from './actionable-empty-state';
@@ -23,13 +22,16 @@ import type { MenuFunnelStepKey, MenuFunnelSummary } from '../menu-analytics';
 
 // ----------------------------------------------------------------------
 
-const STEP_COLORS: Record<MenuFunnelStepKey, 'primary' | 'info' | 'secondary' | 'warning' | 'success'> = {
-  menu_view: 'primary',
-  product_view: 'info',
-  add_to_cart: 'secondary',
-  checkout_start: 'warning',
-  order_completed: 'success',
-};
+const SVG_HEIGHT = 152;
+const MIN_BAR_PX = 34;
+
+function formatFunnelPercentBr(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '—';
+  if (Math.abs(value - Math.round(value)) < 0.005) {
+    return `${Math.round(value)}%`;
+  }
+  return `${value.toFixed(2).replace('.', ',')}%`;
+}
 
 type Props = {
   funnel: MenuFunnelSummary;
@@ -37,15 +39,16 @@ type Props = {
 };
 
 export function MenuFunnelCard({ funnel, onlineStoreSlug }: Props) {
+  const theme = useTheme();
   const { t } = useTranslate('common');
 
   const stepLabel = (key: MenuFunnelStepKey): string => {
     const fallbacks: Record<MenuFunnelStepKey, string> = {
-      menu_view: 'Visitas ao cardápio',
-      product_view: 'Visualizaram um produto',
-      add_to_cart: 'Adicionaram à sacola',
-      checkout_start: 'Iniciaram o checkout',
-      order_completed: 'Pedidos concluídos',
+      menu_view: 'Visitantes',
+      product_view: 'Visualizações de produtos',
+      add_to_cart: 'Adições ao carrinho',
+      checkout_start: 'Inícios de checkout',
+      order_completed: 'Compras realizadas',
     };
     return t(`menuAnalytics.funnel.steps.${key}`, { defaultValue: fallbacks[key] });
   };
@@ -66,14 +69,35 @@ export function MenuFunnelCard({ funnel, onlineStoreSlug }: Props) {
     });
   };
 
-  const maxCount = Math.max(1, ...funnel.steps.map((s) => s.count));
+  // Visual ratios normalized to the first stage (or max stage if telemetry hasn't started)
+  const baseCount =
+    funnel.menuViews > 0
+      ? funnel.menuViews
+      : Math.max(1, ...funnel.steps.map((s) => s.count));
+
+  const ratios = funnel.steps.map((step) => {
+    if (step.count <= 0) return 0;
+    return Math.min(1, step.count / baseCount);
+  });
+
+  // Compute pixel heights for the continuous funnel polygon across the 5 cards
+  const ratioToTopY = (ratio: number): number => {
+    if (ratio <= 0) return SVG_HEIGHT - MIN_BAR_PX;
+    const usable = SVG_HEIGHT - MIN_BAR_PX;
+    const barPx = MIN_BAR_PX + ratio * usable;
+    return Math.max(0, Math.round((SVG_HEIGHT - barPx) * 10) / 10);
+  };
+
+  const funnelGreen = theme.palette.success.dark;
+  const funnelGreenSoft = varAlpha(theme.vars.palette.grey['500Channel'], 0.16);
 
   return (
-    <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <Card>
       <CardHeader
-        title={t('menuAnalytics.funnel.title', { defaultValue: 'Funil do Cardápio Digital' })}
+        title={t('menuAnalytics.funnel.title', { defaultValue: 'Funil de conversão' })}
         subheader={t('menuAnalytics.funnel.subheader', {
-          defaultValue: 'Jornada do cliente da abertura do link até a confirmação do pedido',
+          defaultValue:
+            'Só o cardápio digital, do visitante à compra. As outras plataformas não entram.',
         })}
         action={<ScopeChip scope="digital_only" />}
       />
@@ -101,65 +125,140 @@ export function MenuFunnelCard({ funnel, onlineStoreSlug }: Props) {
           }
         />
       ) : (
-        <Stack spacing={2} sx={{ p: 3, pt: 2, flexGrow: 1, justifyContent: 'space-between' }}>
-          <Stack spacing={1.75}>
+        <Stack spacing={2} sx={{ p: 3, pt: 2 }}>
+          <Box
+            sx={{
+              display: 'grid',
+              gap: 1.25,
+              gridTemplateColumns: {
+                xs: '1fr',
+                sm: 'repeat(2, 1fr)',
+                md: 'repeat(5, 1fr)',
+              },
+            }}
+          >
             {funnel.steps.map((step, idx) => {
-              const color = STEP_COLORS[step.key];
-              const barValue = Math.min(100, Math.round((step.count / maxCount) * 100));
+              const prevRatio = idx === 0 ? ratios[0] : ratios[idx - 1];
+              const currRatio = ratios[idx];
+              const leftY = ratioToTopY(prevRatio);
+              const rightY = ratioToTopY(currRatio);
+              const hasFill = currRatio > 0 || (idx > 0 && prevRatio > 0 && step.count > 0);
               const isDropTarget = funnel.biggestDrop?.toStep === step.key;
 
+              const tooltipText =
+                idx === 0
+                  ? t('menuAnalytics.kpi.uniqueSessions', {
+                      count: funnel.uniqueSessions,
+                      defaultValue: `${fNumber(funnel.uniqueSessions)} sessões únicas no cardápio`,
+                    })
+                  : step.rateFromPrevious !== null
+                    ? t('menuAnalytics.funnel.fromPrevious', {
+                        rate: formatFunnelPercentBr(step.rateFromPrevious),
+                        defaultValue: `${formatFunnelPercentBr(step.rateFromPrevious)} da etapa anterior`,
+                      })
+                    : stepLabel(step.key);
+
               return (
-                <Box
-                  key={step.key}
-                  sx={(theme) => ({
-                    p: 1.25,
-                    borderRadius: 1.25,
-                    border: isDropTarget
-                      ? `1px dashed ${varAlpha(theme.vars.palette.warning.mainChannel, 0.6)}`
-                      : `1px solid ${varAlpha(theme.vars.palette.grey['500Channel'], 0.14)}`,
-                    bgcolor: isDropTarget
-                      ? varAlpha(theme.vars.palette.warning.mainChannel, 0.06)
-                      : 'transparent',
-                  })}
-                >
-                  <Stack
-                    direction="row"
-                    alignItems="center"
-                    justifyContent="space-between"
-                    spacing={1}
-                    sx={{ mb: 0.75 }}
+                <Tooltip key={step.key} title={tooltipText} arrow placement="top">
+                  <Box
+                    sx={(th) => ({
+                      borderRadius: 1.5,
+                      overflow: 'hidden',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      minHeight: 274,
+                      bgcolor: 'background.paper',
+                      border: isDropTarget
+                        ? `1px solid ${varAlpha(th.vars.palette.warning.mainChannel, 0.72)}`
+                        : `1px solid ${varAlpha(th.vars.palette.grey['500Channel'], 0.22)}`,
+                      transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
+                      '&:hover': {
+                        borderColor: isDropTarget ? 'warning.main' : 'success.main',
+                        boxShadow: th.customShadows.z4,
+                      },
+                    })}
                   >
-                    <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
-                      <Label variant="soft" color={color}>
-                        {idx + 1}
-                      </Label>
-                      <Typography variant="subtitle2" noWrap>
+                    {/* Header da etapa */}
+                    <Box sx={{ p: 2, pb: 1.5 }}>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        display="block"
+                        noWrap
+                        sx={{ fontWeight: 500, mb: 0.5 }}
+                      >
                         {stepLabel(step.key)}
                       </Typography>
-                    </Stack>
 
-                    <Stack direction="row" alignItems="center" spacing={1} sx={{ flexShrink: 0 }}>
-                      <Typography variant="subtitle2" fontWeight={700}>
+                      <Typography variant="h5" fontWeight={700} sx={{ lineHeight: 1.2 }}>
                         {fNumber(step.count)}
                       </Typography>
-                      {idx > 0 && step.rateFromPrevious !== null && (
-                        <Label variant="soft" color={isDropTarget ? 'warning' : 'default'}>
-                          {fPercent(step.rateFromPrevious)}
-                        </Label>
-                      )}
-                    </Stack>
-                  </Stack>
 
-                  <LinearProgress
-                    variant="determinate"
-                    value={barValue}
-                    color={color}
-                    sx={{ height: 7, borderRadius: 1 }}
-                  />
-                </Box>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        display="block"
+                        noWrap
+                        sx={{ mt: 0.5, minHeight: 18 }}
+                      >
+                        {idx === 0
+                          ? t('menuAnalytics.kpi.uniqueSessions', {
+                              count: funnel.uniqueSessions,
+                              defaultValue: `${fNumber(funnel.uniqueSessions)} sessões únicas`,
+                            })
+                          : step.rateFromPrevious !== null
+                            ? t('menuAnalytics.funnel.fromPrevious', {
+                                rate: formatFunnelPercentBr(step.rateFromPrevious),
+                                defaultValue: `${formatFunnelPercentBr(step.rateFromPrevious)} da etapa ant.`,
+                              })
+                            : ''}
+                      </Typography>
+                    </Box>
+
+                    {/* Área SVG inclinada contínua do funil */}
+                    <Box
+                      sx={{
+                        position: 'relative',
+                        width: '100%',
+                        height: SVG_HEIGHT,
+                        lineHeight: 0,
+                      }}
+                    >
+                      <svg
+                        viewBox={`0 0 100 ${SVG_HEIGHT}`}
+                        preserveAspectRatio="none"
+                        width="100%"
+                        height={SVG_HEIGHT}
+                        style={{ display: 'block' }}
+                      >
+                        <polygon
+                          points={`0,${leftY} 100,${rightY} 100,${SVG_HEIGHT} 0,${SVG_HEIGHT}`}
+                          fill={hasFill ? funnelGreen : funnelGreenSoft}
+                        />
+                      </svg>
+
+                      <Typography
+                        variant="caption"
+                        fontWeight={700}
+                        sx={{
+                          position: 'absolute',
+                          left: 12,
+                          bottom: 8,
+                          color: hasFill ? 'common.white' : 'text.secondary',
+                          letterSpacing: 0.2,
+                        }}
+                      >
+                        {formatFunnelPercentBr(
+                          idx === 0 && step.count > 0 ? 100 : step.rateFromStart
+                        )}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Tooltip>
               );
             })}
-          </Stack>
+          </Box>
 
           {funnel.biggestDrop && funnel.biggestDrop.dropRatePercent > 0 && (
             <Alert severity="warning" variant="outlined" sx={{ borderRadius: 1.5 }}>

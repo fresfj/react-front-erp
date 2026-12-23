@@ -371,93 +371,91 @@ export function OverviewMenuAnalyticsView() {
         </Grid>
       </Grid>
 
-      {/* Bloco 1: Funil + Evolução Diária */}
+      {/* Bloco 1: Funil de Conversão Horizontal (largura total) */}
+      <Box sx={{ mb: 3 }}>
+        <MenuFunnelCard funnel={funnel} onlineStoreSlug={onlineStoreSlug} />
+      </Box>
+
+      {/* Bloco 2: Evolução Diária + Mais/Menos Vendem */}
       <Grid container spacing={3} sx={{ mb: 3 }}>
-        <Grid xs={12} md={5}>
-          <MenuFunnelCard funnel={funnel} onlineStoreSlug={onlineStoreSlug} />
-        </Grid>
-        <Grid xs={12} md={7}>
+        <Grid xs={12} lg={7}>
           <MenuTrafficTrendChart series={funnel.dailySeries} />
         </Grid>
-      </Grid>
-
-      {/* Bloco 2: 4 Quadrantes Clicáveis + Mais/Menos Vendem */}
-      <Grid container spacing={3} sx={{ mb: 3 }}>
-        <Grid xs={12} md={5}>
-          <Stack spacing={2} sx={{ height: '100%' }}>
-            {quadrantCards.map((card) => {
-              const color = QUADRANT_COLOR[card.key];
-              const count = productConversion.countsByQuadrant[card.key];
-              const selected = quadrantFilter === card.key;
-
-              return (
-                <Card
-                  key={card.key}
-                  sx={{
-                    flex: 1,
-                    border: (th) =>
-                      selected
-                        ? `1.5px solid ${th.vars.palette[color].main}`
-                        : `1px solid ${varAlpha(th.vars.palette.grey['500Channel'], 0.16)}`,
-                    bgcolor: (th) =>
-                      selected ? varAlpha(th.vars.palette[color].mainChannel, 0.08) : undefined,
-                  }}
-                >
-                  <ButtonBase
-                    onClick={() => handleSelectQuadrantCard(card.key)}
-                    sx={{
-                      width: '100%',
-                      height: '100%',
-                      p: 2,
-                      textAlign: 'left',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 1.5,
-                    }}
-                  >
-                    <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
-                      <Box
-                        sx={(th) => ({
-                          width: 42,
-                          height: 42,
-                          borderRadius: 1.5,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                          color: th.vars.palette[color].main,
-                          bgcolor: varAlpha(th.vars.palette[color].mainChannel, 0.14),
-                        })}
-                      >
-                        <Iconify icon={QUADRANT_ICONS[card.key]} width={22} />
-                      </Box>
-
-                      <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="subtitle2" noWrap>
-                          {card.title}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" display="block">
-                          {card.hint}
-                        </Typography>
-                      </Box>
-                    </Stack>
-
-                    <Label variant={selected ? 'filled' : 'soft'} color={color}>
-                      {fNumber(count)}
-                    </Label>
-                  </ButtonBase>
-                </Card>
-              );
-            })}
-          </Stack>
-        </Grid>
-
-        <Grid xs={12} md={7}>
+        <Grid xs={12} lg={5}>
           <MenuTopBottomCard
             topSelling={productConversion.topSelling}
             leastSelling={productConversion.leastSelling}
           />
         </Grid>
+      </Grid>
+
+      {/* Bloco 3: 4 Quadrantes Clicáveis (faixa horizontal) */}
+      <Grid container spacing={2} sx={{ mb: 3 }}>
+        {quadrantCards.map((card) => {
+          const color = QUADRANT_COLOR[card.key];
+          const count = productConversion.countsByQuadrant[card.key];
+          const selected = quadrantFilter === card.key;
+
+          return (
+            <Grid key={card.key} xs={12} sm={6} md={3}>
+              <Card
+                sx={{
+                  height: '100%',
+                  border: (th) =>
+                    selected
+                      ? `1.5px solid ${th.vars.palette[color].main}`
+                      : `1px solid ${varAlpha(th.vars.palette.grey['500Channel'], 0.16)}`,
+                  bgcolor: (th) =>
+                    selected ? varAlpha(th.vars.palette[color].mainChannel, 0.08) : undefined,
+                }}
+              >
+                <ButtonBase
+                  onClick={() => handleSelectQuadrantCard(card.key)}
+                  sx={{
+                    width: '100%',
+                    height: '100%',
+                    p: 2,
+                    textAlign: 'left',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 1.5,
+                  }}
+                >
+                  <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
+                    <Box
+                      sx={(th) => ({
+                        width: 42,
+                        height: 42,
+                        borderRadius: 1.5,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        color: th.vars.palette[color].main,
+                        bgcolor: varAlpha(th.vars.palette[color].mainChannel, 0.14),
+                      })}
+                    >
+                      <Iconify icon={QUADRANT_ICONS[card.key]} width={22} />
+                    </Box>
+
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="subtitle2" noWrap>
+                        {card.title}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {card.hint}
+                      </Typography>
+                    </Box>
+                  </Stack>
+
+                  <Label variant={selected ? 'filled' : 'soft'} color={color}>
+                    {fNumber(count)}
+                  </Label>
+                </ButtonBase>
+              </Card>
+            </Grid>
+          );
+        })}
       </Grid>
 
       {/* Bloco 3: Tabela Completa de Visualização × Conversão */}
