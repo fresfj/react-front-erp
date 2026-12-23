@@ -82,8 +82,8 @@ import {
   clearLinkedDraftId,
   mapDraftToCartLines,
   resolveDraftPayment,
-  mapDraftToSavedAddress,
   resolveDraftDeliveryType,
+  extractDraftDeliveryAddress,
 } from '../public-order-draft';
 
 import type { PublicCartLine } from '../public-cart-context';
@@ -397,36 +397,64 @@ export function PublicCheckoutView() {
     const draftDeliveryType = resolveDraftDeliveryType(draft.deliveryType, store);
     if (draftDeliveryType) setDeliveryType(draftDeliveryType);
 
-    const address = mapDraftToSavedAddress(draft);
-    if (!address) return;
+    if (draftDeliveryType !== 'delivery') return;
 
-    setSavedAddresses((prev) => {
-      const isSaved = prev.some(
-        (saved) =>
-          saved.street === address.street &&
-          saved.number === address.number &&
-          (saved.complement || '') === (address.complement || '') &&
-          saved.neighborhood === address.neighborhood &&
-          saved.city === address.city
-      );
-      return isSaved ? prev : [address, ...prev];
-    });
-    applySavedAddressToForm(address);
+    const extracted = extractDraftDeliveryAddress(draft);
+    if (!extracted.hasAddressData) return;
 
-    const { lat, lng } = draft.customerAddressFields ?? {};
-    if (typeof lat === 'number' && typeof lng === 'number') {
-      setAddressCoords({ lat, lng });
-      lastGeocodedQueryRef.current = buildAddressSearchQuery({
-        street: address.street,
-        number: address.number,
-        neighborhood: address.neighborhood,
-        city: address.city,
-        state: address.state,
-        cep: digitsOnly(address.cep),
+    const applyDraftCoords = (addr: Pick<SavedCustomerAddress, 'street' | 'number' | 'neighborhood' | 'city' | 'state' | 'cep'>) => {
+      const { lat, lng } = draft.customerAddressFields ?? {};
+      if (typeof lat === 'number' && typeof lng === 'number') {
+        setAddressCoords({ lat, lng });
+        lastGeocodedQueryRef.current = buildAddressSearchQuery({
+          street: addr.street,
+          number: addr.number,
+          neighborhood: addr.neighborhood,
+          city: addr.city,
+          state: addr.state,
+          cep: digitsOnly(addr.cep),
+        });
+      } else {
+        setAddressCoords(null);
+      }
+    };
+
+    if (extracted.isComplete && extracted.savedAddress) {
+      const address = extracted.savedAddress;
+      setSavedAddresses((prev) => {
+        const isSaved = prev.some(
+          (saved) =>
+            saved.street === address.street &&
+            saved.number === address.number &&
+            (saved.complement || '') === (address.complement || '') &&
+            saved.neighborhood === address.neighborhood &&
+            saved.city === address.city
+        );
+        return isSaved ? prev : [address, ...prev];
       });
-    } else {
-      setAddressCoords(null);
+      applySavedAddressToForm(address);
+      applyDraftCoords(address);
+      return;
     }
+
+    clearAddressFields();
+    const { partialFields } = extracted;
+    if (partialFields.cep) setCep(formatCep(partialFields.cep));
+    if (partialFields.street) setStreet(partialFields.street);
+    if (partialFields.number) setNumber(partialFields.number);
+    if (partialFields.complement) setComplement(partialFields.complement);
+    else if (partialFields.reference) setComplement(`Ref.: ${partialFields.reference}`);
+    if (partialFields.neighborhood) setNeighborhood(partialFields.neighborhood);
+    if (partialFields.city) setCity(partialFields.city);
+    if (partialFields.state) setState(partialFields.state);
+    applyDraftCoords({
+      street: partialFields.street || '',
+      number: partialFields.number || '',
+      neighborhood: partialFields.neighborhood || '',
+      city: partialFields.city || '',
+      state: partialFields.state || '',
+      cep: partialFields.cep || '',
+    });
   };
 
   const storeReady = Boolean(store);
@@ -441,7 +469,8 @@ export function PublicCheckoutView() {
 
       // Completa com o cadastro o que o rascunho não trouxe; os dados do rascunho prevalecem.
       const verified = getVerifiedPublicCustomer(slug);
-      const isComplete = Boolean(draft?.customerName && draft.customerAddressFields?.street);
+      const deliveryAddress = draft ? extractDraftDeliveryAddress(draft) : null;
+      const isComplete = Boolean(draft?.customerName && deliveryAddress?.isComplete);
       if (
         verified &&
         !isComplete &&
@@ -451,8 +480,19 @@ export function PublicCheckoutView() {
         if (!active) return;
       }
 
-      if (draft) applyDraft(draft);
-      setDraftResult({ id: draftIdParam, draft });
+      if (draft) {
+        applyDraft(draft);
+        const notice = deliveryAddress?.incompleteNotice;
+        setDraftResult({
+          id: draftIdParam,
+          draft:
+            notice && !draft.warnings.includes(notice)
+              ? { ...draft, warnings: [...draft.warnings, notice] }
+              : draft,
+        });
+      } else {
+        setDraftResult({ id: draftIdParam, draft });
+      }
     };
 
     hydrateDraft();

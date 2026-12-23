@@ -76,22 +76,111 @@ export function resolveDraftPayment(
     : null;
 }
 
+const DRAFT_ADDRESS_TEXT_KEYS = [
+  'cep',
+  'street',
+  'number',
+  'complement',
+  'neighborhood',
+  'city',
+  'state',
+  'reference',
+] as const;
+
+export type DraftDeliveryAddressPartialFields = Partial<
+  Record<(typeof DRAFT_ADDRESS_TEXT_KEYS)[number], string>
+>;
+
+export type ExtractedDraftDeliveryAddress = {
+  hasAddressData: boolean;
+  isComplete: boolean;
+  savedAddress: SavedCustomerAddress | null;
+  partialFields: DraftDeliveryAddressPartialFields;
+  incompleteNotice?: string;
+};
+
+const DRAFT_ADDRESS_REQUIRED_KEYS = ['street', 'number', 'neighborhood', 'city'] as const;
+
+const DRAFT_ADDRESS_LABELS: Record<(typeof DRAFT_ADDRESS_REQUIRED_KEYS)[number], string> = {
+  street: 'rua',
+  number: 'número',
+  neighborhood: 'bairro',
+  city: 'cidade',
+};
+
+function trimDraftText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function pickDraftAddressPartialFields(
+  raw: OnlineOrderDraftPayload['customerAddressFields']
+): DraftDeliveryAddressPartialFields {
+  if (!raw || typeof raw !== 'object') return {};
+  const partial: DraftDeliveryAddressPartialFields = {};
+  DRAFT_ADDRESS_TEXT_KEYS.forEach((key) => {
+    const value = trimDraftText((raw as Record<string, unknown>)[key]);
+    if (value) partial[key] = value;
+  });
+  return partial;
+}
+
+function buildIncompleteAddressNotice(
+  partial: DraftDeliveryAddressPartialFields,
+  customerAddress?: string | null
+): string {
+  const missing = DRAFT_ADDRESS_REQUIRED_KEYS.filter((key) => !partial[key]);
+  const missingLabels = missing.map((key) => DRAFT_ADDRESS_LABELS[key]).join(', ');
+  const freeText = trimDraftText(customerAddress);
+  if (freeText) {
+    return `O assistente registrou o endereço "${freeText}", mas faltam ${missingLabels}. Complete os dados de entrega no formulário.`;
+  }
+  return `O endereço do rascunho está incompleto (faltam ${missingLabels}). Complete os dados de entrega no formulário.`;
+}
+
+export function extractDraftDeliveryAddress(
+  draft: OnlineOrderDraftPayload
+): ExtractedDraftDeliveryAddress {
+  const partialFields = pickDraftAddressPartialFields(draft.customerAddressFields);
+  const freeTextAddress = trimDraftText(draft.customerAddress);
+  const hasAddressData =
+    Boolean(freeTextAddress) || Object.keys(partialFields).length > 0;
+  const isComplete =
+    draft.deliveryType === 'delivery' &&
+    DRAFT_ADDRESS_REQUIRED_KEYS.every((key) => Boolean(partialFields[key]));
+
+  let savedAddress: SavedCustomerAddress | null = null;
+  if (isComplete) {
+    savedAddress = {
+      id: `draft-${draft.draftId}`,
+      label: 'Endereço do pedido',
+      cep: partialFields.cep || '',
+      street: partialFields.street!,
+      number: partialFields.number!,
+      complement: partialFields.complement || undefined,
+      neighborhood: partialFields.neighborhood!,
+      city: partialFields.city!,
+      state: partialFields.state || '',
+    };
+  }
+
+  const incompleteNotice =
+    draft.deliveryType === 'delivery' && hasAddressData && !isComplete
+      ? buildIncompleteAddressNotice(partialFields, draft.customerAddress)
+      : undefined;
+
+  return {
+    hasAddressData,
+    isComplete,
+    savedAddress,
+    partialFields,
+    incompleteNotice,
+  };
+}
+
 export function mapDraftToSavedAddress(
   draft: OnlineOrderDraftPayload
 ): SavedCustomerAddress | null {
-  const fields = draft.customerAddressFields;
-  if (draft.deliveryType !== 'delivery' || !fields?.street || !fields.number) return null;
-  return {
-    id: `draft-${draft.draftId}`,
-    label: 'Endereço do pedido',
-    cep: fields.cep || '',
-    street: fields.street,
-    number: fields.number,
-    complement: fields.complement || undefined,
-    neighborhood: fields.neighborhood || '',
-    city: fields.city || '',
-    state: fields.state || '',
-  };
+  return extractDraftDeliveryAddress(draft).savedAddress;
 }
 
 // ----------------------------------------------------------------------

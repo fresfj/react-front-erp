@@ -8,7 +8,9 @@ import {
   clearLinkedDraftId,
   mapDraftToCartLines,
   resolveDraftPayment,
+  mapDraftToSavedAddress,
   resolveDraftDeliveryType,
+  extractDraftDeliveryAddress,
 } from '../public-order-draft';
 
 // ----------------------------------------------------------------------
@@ -103,6 +105,107 @@ describe('resolveDraftDeliveryType', () => {
     const store = { acceptDelivery: false, acceptPickup: true };
     expect(resolveDraftDeliveryType('pickup', store)).toBe('pickup');
     expect(resolveDraftDeliveryType('delivery', store)).toBeNull();
+  });
+});
+
+describe('extractDraftDeliveryAddress', () => {
+  const baseDraft: OnlineOrderDraftPayload = {
+    ...DRAFT,
+    customerName: 'Maria',
+    customerPhone: '55999999999',
+  };
+
+  it('marks a full structured address as complete and builds savedAddress', () => {
+    const draft: OnlineOrderDraftPayload = {
+      ...baseDraft,
+      customerAddressFields: {
+        cep: '69000000',
+        street: 'Rua das Flores',
+        number: '100',
+        neighborhood: 'Centro',
+        city: 'Manaus',
+        state: 'AM',
+      },
+    };
+
+    const extracted = extractDraftDeliveryAddress(draft);
+
+    expect(extracted.hasAddressData).toBe(true);
+    expect(extracted.isComplete).toBe(true);
+    expect(extracted.incompleteNotice).toBeUndefined();
+    expect(extracted.partialFields.street).toBe('Rua das Flores');
+    expect(extracted.savedAddress).toEqual({
+      id: 'draft-d-1',
+      label: 'Endereço do pedido',
+      cep: '69000000',
+      street: 'Rua das Flores',
+      number: '100',
+      neighborhood: 'Centro',
+      city: 'Manaus',
+      state: 'AM',
+    });
+    expect(mapDraftToSavedAddress(draft)).toEqual(extracted.savedAddress);
+  });
+
+  it('treats partial fields without number as incomplete with a notice', () => {
+    const draft: OnlineOrderDraftPayload = {
+      ...baseDraft,
+      customerAddressFields: {
+        street: 'Rua das Flores',
+        neighborhood: 'Centro',
+      },
+    };
+
+    const extracted = extractDraftDeliveryAddress(draft);
+
+    expect(extracted.hasAddressData).toBe(true);
+    expect(extracted.isComplete).toBe(false);
+    expect(extracted.savedAddress).toBeNull();
+    expect(extracted.partialFields).toEqual({
+      street: 'Rua das Flores',
+      neighborhood: 'Centro',
+    });
+    expect(extracted.incompleteNotice).toContain('número');
+    expect(extracted.incompleteNotice).toContain('cidade');
+  });
+
+  it('detects free-text customerAddress as address data and asks to complete fields', () => {
+    const draft: OnlineOrderDraftPayload = {
+      ...baseDraft,
+      customerAddress: 'Próximo ao mercado São João',
+    };
+
+    const extracted = extractDraftDeliveryAddress(draft);
+
+    expect(extracted.hasAddressData).toBe(true);
+    expect(extracted.isComplete).toBe(false);
+    expect(extracted.savedAddress).toBeNull();
+    expect(extracted.partialFields).toEqual({});
+    expect(extracted.incompleteNotice).toContain('Próximo ao mercado São João');
+    expect(extracted.incompleteNotice).toContain('rua');
+  });
+
+  it('returns no address data for pickup drafts without address', () => {
+    const draft: OnlineOrderDraftPayload = {
+      ...baseDraft,
+      deliveryType: 'pickup',
+    };
+
+    const extracted = extractDraftDeliveryAddress(draft);
+
+    expect(extracted.hasAddressData).toBe(false);
+    expect(extracted.isComplete).toBe(false);
+    expect(extracted.savedAddress).toBeNull();
+    expect(extracted.incompleteNotice).toBeUndefined();
+  });
+
+  it('returns no address data when delivery has neither text nor fields', () => {
+    const extracted = extractDraftDeliveryAddress(baseDraft);
+
+    expect(extracted.hasAddressData).toBe(false);
+    expect(extracted.isComplete).toBe(false);
+    expect(extracted.savedAddress).toBeNull();
+    expect(extracted.incompleteNotice).toBeUndefined();
   });
 });
 
