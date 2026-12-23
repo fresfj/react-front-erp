@@ -1,3 +1,4 @@
+import type { LoyaltyCard } from 'src/api/firestore/loyalty';
 import type {
   PublicStorefront,
   OnlineOrderDraftPayload,
@@ -28,6 +29,7 @@ import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 import { formatCep, digitsOnly, formatPhoneBr, isCompletePhoneBr } from 'src/utils/br-docs';
 
 import { useTranslate } from 'src/locales';
+import { getCustomerLoyaltyCardCf } from 'src/api/firestore/loyalty';
 import {
   placeOnlineOrderCf,
   getOnlineOrderDraftCf,
@@ -48,6 +50,7 @@ import { readStoredUtm } from '../public-utm';
 import { usePublicCart } from '../public-cart-context';
 import { CheckoutSkeleton } from '../public-store-skeletons';
 import { CheckoutStepBag } from '../checkout/checkout-step-bag';
+import { calculateClientRewardDiscount } from '../wallet-platform';
 import { saveRecentReorderEntry } from '../public-reorder-storage';
 import { usePublicStorefront } from '../public-storefront-context';
 import { selectSmartUpsellProducts } from '../public-upsell-engine';
@@ -161,6 +164,9 @@ export function PublicCheckoutView() {
   const [verifiedCustomer, setVerifiedCustomer] = useState<VerifiedPublicCustomer | null>(() =>
     getVerifiedPublicCustomer(slug)
   );
+  const [loyaltyCard, setLoyaltyCard] = useState<LoyaltyCard | null>(null);
+  const [loyaltyLoading, setLoyaltyLoading] = useState(false);
+  const [redeemLoyaltyReward, setRedeemLoyaltyReward] = useState(false);
 
   // Item notes edit dialog state
   const [editingLine, setEditingLine] = useState<PublicCartLine | null>(null);
@@ -376,6 +382,39 @@ export function PublicCheckoutView() {
   }, [slug]);
 
   const storeDefaultsAppliedRef = useRef(Boolean(stateStore));
+
+  // Load official loyalty balance when customer is verified and store has loyalty enabled
+  useEffect(() => {
+    if (isTableMode || !slug || !verifiedCustomer || !store?.loyalty?.enabled) {
+      setLoyaltyCard(null);
+      setRedeemLoyaltyReward(false);
+      return undefined;
+    }
+
+    let active = true;
+    setLoyaltyLoading(true);
+    getCustomerLoyaltyCardCf(slug)
+      .then((res) => {
+        if (!active) return;
+        const card = res.card ?? null;
+        setLoyaltyCard(card);
+        if (!card || card.rewardsAvailable < 1) {
+          setRedeemLoyaltyReward(false);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setLoyaltyCard(null);
+        setRedeemLoyaltyReward(false);
+      })
+      .finally(() => {
+        if (active) setLoyaltyLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isTableMode, slug, store?.loyalty?.enabled, verifiedCustomer]);
 
   useEffect(() => {
     if (!store || storeDefaultsAppliedRef.current) return;
@@ -635,7 +674,18 @@ export function PublicCheckoutView() {
 
   const deliveryFee =
     !isTableMode && deliveryType === 'delivery' ? Number(deliveryQuote.fee || 0) : 0;
-  const total = Math.round((cart.subtotal + deliveryFee) * 100) / 100;
+  const loyaltyRewardsAvailable = !isTableMode ? Math.max(0, loyaltyCard?.rewardsAvailable ?? 0) : 0;
+  const loyaltyRewardPreview = useMemo(
+    () => calculateClientRewardDiscount(store?.loyalty, cart.subtotal),
+    [cart.subtotal, store?.loyalty]
+  );
+  const canApplyLoyaltyReward =
+    !isTableMode && redeemLoyaltyReward && loyaltyRewardsAvailable >= 1;
+  const appliedLoyaltyDiscount = canApplyLoyaltyReward ? loyaltyRewardPreview.discountAmount : 0;
+  const total = Math.max(
+    0,
+    Math.round((cart.subtotal + deliveryFee - appliedLoyaltyDiscount) * 100) / 100
+  );
   const isBelowMinOrder = Boolean(
     store?.minOrderAmount && store.minOrderAmount > 0 && cart.subtotal < store.minOrderAmount
   );
@@ -965,6 +1015,7 @@ export function PublicCheckoutView() {
         origin: typeof window !== 'undefined' ? window.location.origin : undefined,
         utm: readStoredUtm(slug),
         draftId: linkedDraftId || undefined,
+        redeemLoyaltyReward: canApplyLoyaltyReward ? true : undefined,
       });
 
       try {
@@ -1550,6 +1601,12 @@ export function PublicCheckoutView() {
                 subtotal={cart.subtotal}
                 deliveryFee={deliveryFee}
                 total={total}
+                loyaltyRewardsAvailable={loyaltyRewardsAvailable}
+                redeemLoyaltyReward={canApplyLoyaltyReward}
+                onToggleRedeemLoyalty={setRedeemLoyaltyReward}
+                loyaltyDiscountAmount={loyaltyRewardPreview.discountAmount}
+                loyaltyRewardLabel={loyaltyRewardPreview.label}
+                loyaltyLoading={loyaltyLoading}
                 onGoToStep={(step, sectionKey) => {
                   if (sectionKey === 'customer') {
                     setEditingCustomerInfo(true);

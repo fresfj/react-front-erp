@@ -1,3 +1,4 @@
+import type { LoyaltyCard } from 'src/api/firestore/loyalty';
 import type { PublicOrderTracking, OnlineStoreLoyaltyConfig } from 'src/api/firestore/online-orders';
 
 import { useState, useEffect, useCallback } from 'react';
@@ -30,6 +31,7 @@ import { fCurrency } from 'src/utils/format-number';
 import { formatCep, digitsOnly } from 'src/utils/br-docs';
 
 import { varAlpha } from 'src/theme/styles';
+import { getCustomerLoyaltyCardCf } from 'src/api/firestore/loyalty';
 import { listPublicOrdersByPhoneCf } from 'src/api/firestore/online-orders';
 
 import { Label } from 'src/components/label';
@@ -37,6 +39,7 @@ import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 
+import { PublicWalletPassButtons } from './public-wallet-pass-buttons';
 import {
   signOutPublicCustomer,
   saveVerifiedPublicCustomer,
@@ -103,6 +106,12 @@ export function PublicCustomerAccountDrawer({
   const isMobile = useMediaQuery(muiTheme.breakpoints.down('sm'));
 
   const [loading, setLoading] = useState(false);
+  const [loyaltyLoading, setLoyaltyLoading] = useState(false);
+  const [loyaltyCard, setLoyaltyCard] = useState<LoyaltyCard | null>(null);
+  const [walletStatus, setWalletStatus] = useState<{
+    appleEnabled?: boolean;
+    googleEnabled?: boolean;
+  }>({});
   const [orders, setOrders] = useState<PublicOrderTracking[]>([]);
   const [profile, setProfile] = useState<PublicCustomerProfile | null>(null);
   const [legacyAddress, setLegacyAddress] = useState('');
@@ -139,17 +148,38 @@ export function PublicCustomerAccountDrawer({
     setLoading(true);
     setProfile(loadPublicCustomerProfile(slug, customer.phoneDigits));
     setLegacyAddress(readLegacyAddress(slug));
+
+    const loyaltyPromise =
+      loyalty?.enabled === true
+        ? (async () => {
+            setLoyaltyLoading(true);
+            try {
+              const cardRes = await getCustomerLoyaltyCardCf(slug);
+              setLoyaltyCard(cardRes.card ?? null);
+              setWalletStatus(cardRes.walletStatus ?? {});
+            } catch {
+              setLoyaltyCard(null);
+              setWalletStatus({});
+            } finally {
+              setLoyaltyLoading(false);
+            }
+          })()
+        : Promise.resolve();
+
     try {
       const firstName =
         customer.firstName || customer.fullName?.split(/\s+/)[0] || undefined;
-      const res = await listPublicOrdersByPhoneCf(slug, customer.phoneFormatted, firstName);
+      const [res] = await Promise.all([
+        listPublicOrdersByPhoneCf(slug, customer.phoneFormatted, firstName),
+        loyaltyPromise,
+      ]);
       setOrders(res.orders || []);
     } catch {
       setOrders([]);
     } finally {
       setLoading(false);
     }
-  }, [customer, slug]);
+  }, [customer, loyalty?.enabled, slug]);
 
   useEffect(() => {
     if (open && customer) {
@@ -174,11 +204,21 @@ export function PublicCustomerAccountDrawer({
       ? validOrders.filter((o) => Number(o.total || 0) >= minOrderForLoyalty)
       : validOrders;
   const totalEligibleSpent = eligibleOrders.reduce((acc, o) => acc + Number(o.total || 0), 0);
-  const stampsInCycle = eligibleOrders.length % stampsGoal;
-  const completedCycles = Math.floor(eligibleOrders.length / stampsGoal);
-  const loyaltyPoints = Math.floor(totalEligibleSpent / reaisPerPoint);
+  const stampsInCycle = loyaltyCard
+    ? Math.min(stampsGoal, Math.max(0, loyaltyCard.stampsCount))
+    : eligibleOrders.length % stampsGoal;
+  const completedCycles = loyaltyCard
+    ? Math.max(0, loyaltyCard.completedCycles)
+    : Math.floor(eligibleOrders.length / stampsGoal);
+  const loyaltyPoints = loyaltyCard
+    ? Math.max(0, loyaltyCard.pointsBalance)
+    : Math.floor(totalEligibleSpent / reaisPerPoint);
+  const rewardsAvailable = loyaltyCard ? Math.max(0, loyaltyCard.rewardsAvailable) : 0;
+  const eligibleOrdersCount = loyaltyCard
+    ? Math.max(0, loyaltyCard.totalOrdersCount)
+    : eligibleOrders.length;
   const progressPercent = Math.min(100, Math.round((stampsInCycle / stampsGoal) * 100));
-  const remainingForReward = stampsGoal - stampsInCycle;
+  const remainingForReward = Math.max(1, stampsGoal - stampsInCycle);
   const rewardSummary = loyalty ? formatLoyaltyRewardSummary(loyalty) : 'desconto ou produto grátis';
 
   const defaultAddr =
@@ -373,13 +413,41 @@ export function PublicCustomerAccountDrawer({
                   </Label>
                 </Stack>
 
-                {loading ? (
+                {loading || loyaltyLoading ? (
                   <Stack spacing={1}>
                     <Skeleton animation="wave" variant="rounded" height={42} />
                     <Skeleton animation="wave" variant="text" width="75%" />
+                    <Skeleton animation="wave" variant="rounded" height={38} />
                   </Stack>
                 ) : (
                   <>
+                    {rewardsAvailable >= 1 && (
+                      <Box
+                        sx={{
+                          mb: 1.5,
+                          px: 1.5,
+                          py: 1,
+                          borderRadius: 1.25,
+                          bgcolor: (theme) =>
+                            varAlpha(theme.vars.palette.success.mainChannel, 0.14),
+                          color: 'success.darker',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 1,
+                        }}
+                      >
+                        <Stack direction="row" spacing={0.75} alignItems="center">
+                          <Iconify icon="solar:gift-bold" width={18} sx={{ color: 'success.main' }} />
+                          <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                            {rewardsAvailable === 1
+                              ? '1 recompensa disponível para resgate!'
+                              : `${rewardsAvailable} recompensas disponíveis para resgate!`}
+                          </Typography>
+                        </Stack>
+                      </Box>
+                    )}
+
                     {/* Grade de selos do Cartão Fidelidade */}
                     <Box
                       display="grid"
@@ -444,12 +512,31 @@ export function PublicCustomerAccountDrawer({
                       sx={{ mt: 1.5, pt: 1.25, borderTop: (t) => `1px dashed ${t.vars.palette.divider}` }}
                     >
                       <Typography variant="caption" color="text.secondary">
-                        Pedidos contabilizados: <strong>{eligibleOrders.length}</strong>
+                        Pedidos contabilizados: <strong>{eligibleOrdersCount}</strong>
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         Selos no cartão: <strong>{stampsInCycle}/{stampsGoal}</strong>
                       </Typography>
                     </Stack>
+
+                    {loyaltyCard?.cardCode && (
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        display="block"
+                        sx={{ mt: 0.75, fontFamily: 'monospace' }}
+                      >
+                        Cartão: <strong>{loyaltyCard.cardCode}</strong>
+                      </Typography>
+                    )}
+
+                    {loyalty?.walletPassEnabled !== false && (
+                      <PublicWalletPassButtons
+                        slug={slug}
+                        storeName={storeName}
+                        walletStatus={walletStatus}
+                      />
+                    )}
                   </>
                 )}
               </Card>

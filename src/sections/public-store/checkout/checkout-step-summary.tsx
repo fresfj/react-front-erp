@@ -4,11 +4,16 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
+import Switch from '@mui/material/Switch';
 import Divider from '@mui/material/Divider';
+import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
+import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { formatCep } from 'src/utils/br-docs';
 import { fCurrency } from 'src/utils/format-number';
+
+import { varAlpha } from 'src/theme/styles';
 
 import { Iconify } from 'src/components/iconify';
 
@@ -38,6 +43,12 @@ export type CheckoutStepSummaryProps = {
   subtotal: number;
   deliveryFee: number;
   total: number;
+  loyaltyRewardsAvailable?: number;
+  redeemLoyaltyReward?: boolean;
+  onToggleRedeemLoyalty?: (checked: boolean) => void;
+  loyaltyDiscountAmount?: number;
+  loyaltyRewardLabel?: string;
+  loyaltyLoading?: boolean;
   onGoToStep: (step: 0 | 1 | 2, sectionKey?: string) => void;
 };
 
@@ -83,6 +94,12 @@ export function CheckoutStepSummary({
   subtotal,
   deliveryFee,
   total,
+  loyaltyRewardsAvailable = 0,
+  redeemLoyaltyReward = false,
+  onToggleRedeemLoyalty,
+  loyaltyDiscountAmount = 0,
+  loyaltyRewardLabel,
+  loyaltyLoading = false,
   onGoToStep,
 }: CheckoutStepSummaryProps) {
   const addressText = isTableMode
@@ -283,6 +300,47 @@ export function CheckoutStepSummary({
           Resumo
         </Typography>
 
+        {loyaltyLoading && (
+          <Skeleton animation="wave" variant="rounded" height={52} sx={{ mb: 1.5 }} />
+        )}
+
+        {!loyaltyLoading && loyaltyRewardsAvailable >= 1 && onToggleRedeemLoyalty && (
+          <Box
+            sx={{
+              p: 1.5,
+              mb: 1.75,
+              borderRadius: 1.5,
+              bgcolor: (theme) => varAlpha(theme.vars.palette.success.mainChannel, 0.08),
+              border: (theme) =>
+                `1px solid ${varAlpha(theme.vars.palette.success.mainChannel, 0.28)}`,
+            }}
+          >
+            <FormControlLabel
+              control={
+                <Switch
+                  color="success"
+                  checked={redeemLoyaltyReward}
+                  onChange={(_, checked) => onToggleRedeemLoyalty(checked)}
+                />
+              }
+              label={
+                <Box>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    Usar recompensa fidelidade ({loyaltyRewardsAvailable}{' '}
+                    {loyaltyRewardsAvailable === 1 ? 'disponível' : 'disponíveis'})
+                  </Typography>
+                  {loyaltyRewardLabel && (
+                    <Typography variant="caption" color="text.secondary" display="block">
+                      {loyaltyRewardLabel}
+                    </Typography>
+                  )}
+                </Box>
+              }
+              sx={{ m: 0, width: '100%', alignItems: 'center' }}
+            />
+          </Box>
+        )}
+
         <Stack spacing={1.25}>
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Typography variant="body2" color="text.secondary">
@@ -304,6 +362,19 @@ export function CheckoutStepSummary({
               {deliveryType === 'pickup' || deliveryFee === 0 ? 'Grátis' : fCurrency(deliveryFee)}
             </Typography>
           </Stack>
+
+          {redeemLoyaltyReward && loyaltyRewardsAvailable >= 1 && (
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography variant="body2" color="success.main" sx={{ fontWeight: 600 }}>
+                {loyaltyDiscountAmount > 0 ? 'Desconto fidelidade' : 'Recompensa fidelidade'}
+              </Typography>
+              <Typography variant="subtitle2" color="success.main" sx={{ fontWeight: 700 }}>
+                {loyaltyDiscountAmount > 0
+                  ? `- ${fCurrency(loyaltyDiscountAmount)}`
+                  : loyaltyRewardLabel || 'Aplicada'}
+              </Typography>
+            </Stack>
+          )}
 
           <Divider sx={{ borderStyle: 'dashed' }} />
 

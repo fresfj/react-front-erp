@@ -27,7 +27,10 @@ export type EnterpriseCollectionName =
   | 'tables'
   | 'tableSessions'
   | 'bankReconciliations'
-  | 'storefrontAnalyticsDaily';
+  | 'storefrontAnalyticsDaily'
+  | 'loyaltyCards'
+  | 'loyaltyLedger'
+  | 'walletCampaigns';
 
 export function enterpriseDoc(enterpriseId: string): DocumentReference {
   return doc(FIRESTORE, ENTERPRISES, enterpriseId);

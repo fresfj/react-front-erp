@@ -18,6 +18,11 @@ import {
 
 import { FUNCTIONS } from 'src/lib/firebase';
 
+import {
+  getPublicCustomerAuth,
+  getPublicCustomerFunctions,
+} from 'src/sections/public-store/public-customer-phone-auth';
+
 import { enterpriseCollection } from './paths';
 
 import type {
@@ -224,6 +229,8 @@ export type PlaceOnlineOrderInput = {
   utm?: OrderUtmAttribution;
   /** Rascunho do agente IA que originou a sacola; o servidor impede confirmá-lo duas vezes. */
   draftId?: string;
+  /** Resgata 1 recompensa de fidelidade disponível do cliente autenticado. */
+  redeemLoyaltyReward?: boolean;
 };
 
 /** Retorno de `getOnlineOrderDraft`: campos não preenchidos pelo agente chegam como `null`. */
@@ -512,10 +519,20 @@ export function getPublicStorefrontCf(slug: string): Promise<PublicStorefront> {
   return call<{ slug: string }, PublicStorefront>('getPublicStorefront', { slug });
 }
 
-export function placeOnlineOrderCf(
+export async function placeOnlineOrderCf(
   input: PlaceOnlineOrderInput
 ): Promise<{ orderId: string; code: string }> {
-  return call<PlaceOnlineOrderInput, { orderId: string; code: string }>('placeOnlineOrder', input);
+  const publicAuth = getPublicCustomerAuth();
+  if (publicAuth) {
+    await publicAuth.authStateReady();
+  }
+  const publicFunctions = publicAuth?.currentUser ? getPublicCustomerFunctions() : null;
+  const fn = httpsCallable<PlaceOnlineOrderInput, { orderId: string; code: string }>(
+    publicFunctions || FUNCTIONS,
+    'placeOnlineOrder'
+  );
+  const result = await fn(input);
+  return result.data;
 }
 
 /** `null` quando o rascunho não existe, expirou, é de outra loja ou já foi confirmado. */

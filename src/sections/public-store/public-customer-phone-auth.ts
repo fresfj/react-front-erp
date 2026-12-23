@@ -1,6 +1,8 @@
 import type { FirebaseApp } from 'firebase/app';
+import type { Functions } from 'firebase/functions';
 import type { Auth, ConfirmationResult } from 'firebase/auth';
 
+import { getFunctions } from 'firebase/functions';
 import { getApps, initializeApp } from 'firebase/app';
 import {
   getAuth,
@@ -68,6 +70,17 @@ export function getPublicCustomerAuth(): Auth | null {
   const auth = getAuth(app);
   auth.languageCode = 'pt-BR';
   return auth;
+}
+
+/**
+ * Isolated Firebase Functions instance bound to the public customer Firebase App,
+ * so `httpsCallable` automatically attaches `request.auth.token.phone_number`
+ * from Phone Auth without touching the ERP backoffice admin session.
+ */
+export function getPublicCustomerFunctions(): Functions | null {
+  const app = getPublicFirebaseApp();
+  if (!app) return null;
+  return getFunctions(app);
 }
 
 export function normalizeBrPhoneDigits(phone: string): string {

@@ -1,4 +1,5 @@
 import type { PublicOrderTracking } from 'src/api/firestore/online-orders';
+import type { CustomerLoyaltyCardResponse } from 'src/api/firestore/loyalty';
 
 import { QRCodeSVG } from 'qrcode.react';
 import { useState, useEffect, useCallback } from 'react';
@@ -21,6 +22,7 @@ import { fCurrency } from 'src/utils/format-number';
 import { buildPixBrCode } from 'src/utils/pix-brcode';
 
 import { varAlpha } from 'src/theme/styles';
+import { getCustomerLoyaltyCardCf } from 'src/api/firestore/loyalty';
 import { getPublicOrderStatusCf } from 'src/api/firestore/online-orders';
 
 import { Label } from 'src/components/label';
@@ -28,6 +30,8 @@ import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
 import { OrderProgressSkeleton } from '../public-store-skeletons';
+import { PublicWalletPassButtons } from '../public-wallet-pass-buttons';
+import { getVerifiedPublicCustomer } from '../public-customer-phone-auth';
 import { getFulfillmentLabel, OrderProgressStepper } from '../order-progress-stepper';
 
 // ----------------------------------------------------------------------
@@ -46,6 +50,7 @@ export function PublicOrderConfirmView() {
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [pixCopied, setPixCopied] = useState(false);
+  const [loyaltyData, setLoyaltyData] = useState<CustomerLoyaltyCardResponse | null>(null);
 
   const fetchOrder = useCallback(
     async (silent = false) => {
@@ -71,6 +76,25 @@ export function PublicOrderConfirmView() {
     }, 15000);
     return () => clearInterval(interval);
   }, [fetchOrder]);
+
+  useEffect(() => {
+    if (!slug) return undefined;
+    const verified = getVerifiedPublicCustomer(slug);
+    if (!verified) return undefined;
+
+    let active = true;
+    getCustomerLoyaltyCardCf(slug)
+      .then((res) => {
+        if (active) setLoyaltyData(res);
+      })
+      .catch(() => {
+        // ignore when unauthenticated or offline
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [slug]);
 
   const code = order?.code || state.code || '';
   const whatsapp = (order?.whatsapp || state.whatsapp || '').replace(/\D/g, '');
@@ -365,6 +389,48 @@ export function PublicOrderConfirmView() {
             </Stack>
           </Box>
         )}
+
+        {/* Convite compacto para salvar Cartão Fidelidade na Carteira */}
+        {loyaltyData?.loyaltyConfig?.enabled &&
+          loyaltyData.loyaltyConfig.walletPassEnabled !== false &&
+          (loyaltyData.walletStatus?.appleEnabled || loyaltyData.walletStatus?.googleEnabled) && (
+            <Box
+              sx={{
+                p: 2,
+                mb: 2.5,
+                textAlign: 'left',
+                borderRadius: 2,
+                background: (theme) =>
+                  `linear-gradient(135deg, ${varAlpha(theme.vars.palette.primary.mainChannel, 0.1)} 0%, ${varAlpha(theme.vars.palette.warning.mainChannel, 0.08)} 100%)`,
+                border: (theme) =>
+                  `1px solid ${varAlpha(theme.vars.palette.primary.mainChannel, 0.22)}`,
+              }}
+            >
+              <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mb: 1 }}>
+                <Iconify
+                  icon="solar:cup-star-bold-duotone"
+                  width={24}
+                  sx={{ color: 'warning.main', flexShrink: 0 }}
+                />
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                    Salve seu Cartão Fidelidade na carteira
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" display="block">
+                    Acompanhe seus selos ({loyaltyData.card?.stampsCount ?? 0}/
+                    {loyaltyData.loyaltyConfig.stampsGoal}) e receba alertas de prêmios no celular.
+                  </Typography>
+                </Box>
+              </Stack>
+
+              <PublicWalletPassButtons
+                slug={slug}
+                storeName={order?.storeName}
+                walletStatus={loyaltyData.walletStatus}
+                compact
+              />
+            </Box>
+          )}
 
         {/* Ações: WhatsApp + Meus Pedidos + Voltar ao Cardápio */}
         <Stack spacing={1.5}>

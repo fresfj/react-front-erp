@@ -52,6 +52,9 @@ export type OnlineStoreLoyaltyConfig = {
   rewardType: LoyaltyRewardType;
   rewardValue?: number;
   rewardDescription?: string;
+  walletPassEnabled?: boolean;
+  walletCardColor?: string;
+  walletProximityMessage?: string;
 };
 
 export type OnlineStoreConfig = {
@@ -302,6 +305,9 @@ function mapLoyaltyConfig(raw: unknown): OnlineStoreLoyaltyConfig | undefined {
     rewardType,
     rewardValue: Math.max(0, Number(r.rewardValue) || 0),
     rewardDescription: optStr(r.rewardDescription),
+    walletPassEnabled: r.walletPassEnabled !== false,
+    walletCardColor: optStr(r.walletCardColor),
+    walletProximityMessage: optStr(r.walletProximityMessage),
   };
 }
 
