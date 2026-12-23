@@ -8,8 +8,11 @@ import {
   clearLinkedDraftId,
   mapDraftToCartLines,
   resolveDraftPayment,
+  mergeLookupAddresses,
+  buildDraftAddressSeed,
   mapDraftToSavedAddress,
   resolveDraftDeliveryType,
+  shouldApplyLookupAddress,
   extractDraftDeliveryAddress,
 } from '../public-order-draft';
 
@@ -206,6 +209,161 @@ describe('extractDraftDeliveryAddress', () => {
     expect(extracted.isComplete).toBe(false);
     expect(extracted.savedAddress).toBeNull();
     expect(extracted.incompleteNotice).toBeUndefined();
+  });
+
+  it('requires a 2-letter state (UF) for completeness so missing or full-name state triggers notice', () => {
+    const missingState = extractDraftDeliveryAddress({
+      ...baseDraft,
+      customerAddressFields: {
+        street: 'Rua das Flores',
+        number: '100',
+        neighborhood: 'Centro',
+        city: 'Manaus',
+      },
+    });
+    expect(missingState.hasAddressData).toBe(true);
+    expect(missingState.isComplete).toBe(false);
+    expect(missingState.savedAddress).toBeNull();
+    expect(missingState.incompleteNotice).toContain('UF');
+
+    const fullStateName = extractDraftDeliveryAddress({
+      ...baseDraft,
+      customerAddressFields: {
+        street: 'Rua das Flores',
+        number: '100',
+        neighborhood: 'Centro',
+        city: 'Manaus',
+        state: 'Amazonas',
+      },
+    });
+    expect(fullStateName.isComplete).toBe(false);
+    expect(fullStateName.incompleteNotice).toContain('UF');
+  });
+});
+
+describe('buildDraftAddressSeed', () => {
+  it('formats cep and falls back to reference as complement when complement is missing', () => {
+    expect(
+      buildDraftAddressSeed({
+        cep: '69000000',
+        street: 'Av. Constantino Nery',
+        neighborhood: 'Centro',
+        reference: 'Em frente à praça',
+      })
+    ).toEqual({
+      cep: '69000-000',
+      street: 'Av. Constantino Nery',
+      neighborhood: 'Centro',
+      complement: 'Ref.: Em frente à praça',
+    });
+  });
+
+  it('keeps explicit complement over reference', () => {
+    expect(
+      buildDraftAddressSeed({
+        street: 'Rua A',
+        complement: 'Apto 202',
+        reference: 'Portão azul',
+      })
+    ).toEqual({
+      street: 'Rua A',
+      complement: 'Apto 202',
+    });
+  });
+});
+
+describe('shouldApplyLookupAddress', () => {
+  it('blocks local_profile (phone change / onVerified) when draft address is locked', () => {
+    expect(
+      shouldApplyLookupAddress({
+        source: 'local_profile',
+        draftAddressLocked: true,
+        hasSavedAddresses: false,
+      })
+    ).toBe(false);
+  });
+
+  it('blocks server_lookup when draft address is locked', () => {
+    expect(
+      shouldApplyLookupAddress({
+        source: 'server_lookup',
+        draftAddressLocked: true,
+        hasSavedAddresses: false,
+      })
+    ).toBe(false);
+    expect(
+      shouldApplyLookupAddress({
+        source: 'server_lookup',
+        draftAddressLocked: true,
+        hasSavedAddresses: true,
+      })
+    ).toBe(false);
+  });
+
+  it('applies local_profile only when unlocked and no saved addresses exist', () => {
+    expect(
+      shouldApplyLookupAddress({
+        source: 'local_profile',
+        draftAddressLocked: false,
+        hasSavedAddresses: false,
+      })
+    ).toBe(true);
+    expect(
+      shouldApplyLookupAddress({
+        source: 'local_profile',
+        draftAddressLocked: false,
+        hasSavedAddresses: true,
+      })
+    ).toBe(false);
+  });
+
+  it('applies server_lookup when unlocked regardless of existing saved addresses', () => {
+    expect(
+      shouldApplyLookupAddress({
+        source: 'server_lookup',
+        draftAddressLocked: false,
+        hasSavedAddresses: false,
+      })
+    ).toBe(true);
+    expect(
+      shouldApplyLookupAddress({
+        source: 'server_lookup',
+        draftAddressLocked: false,
+        hasSavedAddresses: true,
+      })
+    ).toBe(true);
+  });
+});
+
+describe('mergeLookupAddresses', () => {
+  const draftAddr = {
+    id: 'draft-d-1',
+    label: 'Endereço do pedido',
+    cep: '69000000',
+    street: 'Rua do Rascunho',
+    number: '10',
+    neighborhood: 'Centro',
+    city: 'Manaus',
+    state: 'AM',
+  };
+  const savedAddr = {
+    id: 'addr-1',
+    label: 'Casa',
+    cep: '69010000',
+    street: 'Rua Antiga',
+    number: '55',
+    neighborhood: 'Adrianópolis',
+    city: 'Manaus',
+    state: 'AM',
+    isDefault: true,
+  };
+
+  it('keeps draft address cards ahead of lookup addresses while locked', () => {
+    expect(mergeLookupAddresses([draftAddr], [savedAddr], true)).toEqual([draftAddr, savedAddr]);
+  });
+
+  it('replaces with lookup addresses when unlocked', () => {
+    expect(mergeLookupAddresses([draftAddr], [savedAddr], false)).toEqual([savedAddr]);
   });
 });
 

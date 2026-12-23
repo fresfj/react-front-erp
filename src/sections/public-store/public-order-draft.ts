@@ -6,6 +6,8 @@ import type {
   OnlineOrderPaymentChannel,
 } from 'src/api/firestore/online-orders';
 
+import { formatCep } from 'src/utils/br-docs';
+
 import { buildCartLineKey } from 'src/sections/inventory/product/complement-rules';
 
 import type { PublicCartLine } from './public-cart-context';
@@ -99,14 +101,23 @@ export type ExtractedDraftDeliveryAddress = {
   incompleteNotice?: string;
 };
 
-const DRAFT_ADDRESS_REQUIRED_KEYS = ['street', 'number', 'neighborhood', 'city'] as const;
+const DRAFT_ADDRESS_REQUIRED_KEYS = ['street', 'number', 'neighborhood', 'city', 'state'] as const;
 
 const DRAFT_ADDRESS_LABELS: Record<(typeof DRAFT_ADDRESS_REQUIRED_KEYS)[number], string> = {
   street: 'rua',
   number: 'número',
   neighborhood: 'bairro',
   city: 'cidade',
+  state: 'UF',
 };
+
+/** O checkout só aceita UF com 2 letras; "Amazonas" ainda precisa ser revisado no formulário. */
+function hasRequiredDraftField(
+  partial: DraftDeliveryAddressPartialFields,
+  key: (typeof DRAFT_ADDRESS_REQUIRED_KEYS)[number]
+): boolean {
+  return key === 'state' ? partial.state?.length === 2 : Boolean(partial[key]);
+}
 
 function trimDraftText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -128,7 +139,7 @@ function buildIncompleteAddressNotice(
   partial: DraftDeliveryAddressPartialFields,
   customerAddress?: string | null
 ): string {
-  const missing = DRAFT_ADDRESS_REQUIRED_KEYS.filter((key) => !partial[key]);
+  const missing = DRAFT_ADDRESS_REQUIRED_KEYS.filter((key) => !hasRequiredDraftField(partial, key));
   const missingLabels = missing.map((key) => DRAFT_ADDRESS_LABELS[key]).join(', ');
   const freeText = trimDraftText(customerAddress);
   if (freeText) {
@@ -146,7 +157,7 @@ export function extractDraftDeliveryAddress(
     Boolean(freeTextAddress) || Object.keys(partialFields).length > 0;
   const isComplete =
     draft.deliveryType === 'delivery' &&
-    DRAFT_ADDRESS_REQUIRED_KEYS.every((key) => Boolean(partialFields[key]));
+    DRAFT_ADDRESS_REQUIRED_KEYS.every((key) => hasRequiredDraftField(partialFields, key));
 
   let savedAddress: SavedCustomerAddress | null = null;
   if (isComplete) {
@@ -159,7 +170,7 @@ export function extractDraftDeliveryAddress(
       complement: partialFields.complement || undefined,
       neighborhood: partialFields.neighborhood!,
       city: partialFields.city!,
-      state: partialFields.state || '',
+      state: partialFields.state!,
     };
   }
 
@@ -181,6 +192,43 @@ export function mapDraftToSavedAddress(
   draft: OnlineOrderDraftPayload
 ): SavedCustomerAddress | null {
   return extractDraftDeliveryAddress(draft).savedAddress;
+}
+
+/** Campos parciais prontos para o formulário de endereço (só chaves preenchidas). */
+export function buildDraftAddressSeed(
+  partial: DraftDeliveryAddressPartialFields
+): Omit<DraftDeliveryAddressPartialFields, 'reference'> {
+  const { reference, ...seed } = partial;
+  if (seed.cep) seed.cep = formatCep(seed.cep);
+  if (!seed.complement && reference) seed.complement = `Ref.: ${reference}`;
+  return seed;
+}
+
+/** O endereço do rascunho prevalece sobre o cadastro até o cliente escolher ou salvar outro. */
+export function shouldApplyLookupAddress({
+  source,
+  draftAddressLocked,
+  hasSavedAddresses,
+}: {
+  source: 'local_profile' | 'server_lookup';
+  draftAddressLocked: boolean;
+  hasSavedAddresses: boolean;
+}): boolean {
+  if (draftAddressLocked) return false;
+  return source === 'server_lookup' || !hasSavedAddresses;
+}
+
+/** Com o endereço travado, mantém o cartão do rascunho na lista para a seleção continuar válida. */
+export function mergeLookupAddresses(
+  current: SavedCustomerAddress[],
+  lookup: SavedCustomerAddress[],
+  draftAddressLocked: boolean
+): SavedCustomerAddress[] {
+  if (!draftAddressLocked) return lookup;
+  const draftAddresses = current.filter(
+    (addr) => addr.id.startsWith('draft-') && !lookup.some((found) => found.id === addr.id)
+  );
+  return [...draftAddresses, ...lookup];
 }
 
 // ----------------------------------------------------------------------

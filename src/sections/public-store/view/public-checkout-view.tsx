@@ -82,13 +82,17 @@ import {
   clearLinkedDraftId,
   mapDraftToCartLines,
   resolveDraftPayment,
+  mergeLookupAddresses,
+  buildDraftAddressSeed,
   resolveDraftDeliveryType,
+  shouldApplyLookupAddress,
   extractDraftDeliveryAddress,
 } from '../public-order-draft';
 
 import type { PublicCartLine } from '../public-cart-context';
 import type { SavedCustomerAddress } from '../public-customer-profile';
 import type { VerifiedPublicCustomer } from '../public-customer-phone-auth';
+import type { CheckoutAddressDraft } from '../checkout-address-picker-dialog';
 import type { CheckoutFieldName, CheckoutFormErrors } from '../public-store-validation';
 
 // ----------------------------------------------------------------------
@@ -150,6 +154,10 @@ export function PublicCheckoutView() {
   );
   const [selectedAddressId, setSelectedAddressId] = useState<string | undefined>();
   const [savedAddresses, setSavedAddresses] = useState<SavedCustomerAddress[]>([]);
+  const [draftAddressSeed, setDraftAddressSeed] = useState<
+    Partial<CheckoutAddressDraft> | undefined
+  >(undefined);
+  const draftAddressLockedRef = useRef(false);
   const [verifiedCustomer, setVerifiedCustomer] = useState<VerifiedPublicCustomer | null>(() =>
     getVerifiedPublicCustomer(slug)
   );
@@ -270,14 +278,28 @@ export function PublicCheckoutView() {
       try {
         const res = await lookupPublicCustomerByPhoneCf(slug, digits);
         if (res.found && res.customer) {
-          if (res.customer.name) setCustomerName(res.customer.name);
-          if (res.customer.cep) setCep(formatCep(res.customer.cep));
-          if (res.customer.street) setStreet(res.customer.street);
-          if (res.customer.number) setNumber(res.customer.number);
-          if (res.customer.complement) setComplement(res.customer.complement);
-          if (res.customer.neighborhood) setNeighborhood(res.customer.neighborhood);
-          if (res.customer.city) setCity(res.customer.city);
-          if (res.customer.state) setState(res.customer.state);
+          if (res.customer.name) {
+            const lookupName = res.customer.name;
+            setCustomerName((prev) =>
+              draftAddressLockedRef.current && prev.trim() ? prev : lookupName
+            );
+          }
+
+          const applyLookupAddr = shouldApplyLookupAddress({
+            source: 'server_lookup',
+            draftAddressLocked: draftAddressLockedRef.current,
+            hasSavedAddresses: savedAddresses.length > 0,
+          });
+
+          if (applyLookupAddr) {
+            if (res.customer.cep) setCep(formatCep(res.customer.cep));
+            if (res.customer.street) setStreet(res.customer.street);
+            if (res.customer.number) setNumber(res.customer.number);
+            if (res.customer.complement) setComplement(res.customer.complement);
+            if (res.customer.neighborhood) setNeighborhood(res.customer.neighborhood);
+            if (res.customer.city) setCity(res.customer.city);
+            if (res.customer.state) setState(res.customer.state);
+          }
 
           if (res.customer.street && res.customer.number) {
             const synced = upsertPublicCustomerAddress(slug, digits, {
@@ -294,9 +316,13 @@ export function PublicCheckoutView() {
               },
               setAsDefault: true,
             });
-            setSavedAddresses(synced.addresses);
-            const def = synced.addresses.find((a) => a.isDefault) || synced.addresses[0];
-            if (def) setSelectedAddressId(def.id);
+            setSavedAddresses((prev) =>
+              mergeLookupAddresses(prev, synced.addresses, draftAddressLockedRef.current)
+            );
+            if (applyLookupAddr) {
+              const def = synced.addresses.find((a) => a.isDefault) || synced.addresses[0];
+              if (def) setSelectedAddressId(def.id);
+            }
           }
 
           if (res.customer.name) {
@@ -402,6 +428,8 @@ export function PublicCheckoutView() {
     const extracted = extractDraftDeliveryAddress(draft);
     if (!extracted.hasAddressData) return;
 
+    draftAddressLockedRef.current = true;
+
     const applyDraftCoords = (addr: Pick<SavedCustomerAddress, 'street' | 'number' | 'neighborhood' | 'city' | 'state' | 'cep'>) => {
       const { lat, lng } = draft.customerAddressFields ?? {};
       if (typeof lat === 'number' && typeof lng === 'number') {
@@ -421,6 +449,7 @@ export function PublicCheckoutView() {
 
     if (extracted.isComplete && extracted.savedAddress) {
       const address = extracted.savedAddress;
+      setDraftAddressSeed(undefined);
       setSavedAddresses((prev) => {
         const isSaved = prev.some(
           (saved) =>
@@ -439,6 +468,8 @@ export function PublicCheckoutView() {
 
     clearAddressFields();
     const { partialFields } = extracted;
+    const seed = buildDraftAddressSeed(partialFields);
+    setDraftAddressSeed(Object.keys(seed).length > 0 ? seed : undefined);
     if (partialFields.cep) setCep(formatCep(partialFields.cep));
     if (partialFields.street) setStreet(partialFields.street);
     if (partialFields.number) setNumber(partialFields.number);
@@ -741,15 +772,95 @@ export function PublicCheckoutView() {
         if (localProfile.fullName && !customerName.trim()) {
           setCustomerName(localProfile.fullName);
         }
-        if (localProfile.addresses.length > 0 && savedAddresses.length === 0) {
-          setSavedAddresses(localProfile.addresses);
-          const defAddr = getDefaultPublicCustomerAddress(slug, digits);
-          if (defAddr) applySavedAddressToForm(defAddr);
+        if (localProfile.addresses.length > 0) {
+          const applyLookupAddr = shouldApplyLookupAddress({
+            source: 'local_profile',
+            draftAddressLocked: draftAddressLockedRef.current,
+            hasSavedAddresses: savedAddresses.length > 0,
+          });
+          if (applyLookupAddr) {
+            setSavedAddresses(localProfile.addresses);
+            const defAddr = getDefaultPublicCustomerAddress(slug, digits);
+            if (defAddr) applySavedAddressToForm(defAddr);
+          } else if (draftAddressLockedRef.current) {
+            setSavedAddresses((prev) => mergeLookupAddresses(prev, localProfile.addresses, true));
+          }
         }
       } else if (digits !== lastLookedUpDigitsRef.current) {
         handleLookupCustomer(digits);
       }
     }
+  };
+
+  const handleSelectSavedAddress = useCallback(
+    (addr: SavedCustomerAddress) => {
+      draftAddressLockedRef.current = false;
+      setDraftAddressSeed(undefined);
+      applySavedAddressToForm(addr);
+    },
+    [applySavedAddressToForm]
+  );
+
+  const handleSaveAddressFromDialog = (draft: CheckoutAddressDraft) => {
+    draftAddressLockedRef.current = false;
+    setDraftAddressSeed(undefined);
+
+    const phoneDigits = digitsOnly(customerPhone);
+    const normalizedDraft = {
+      id: draft.id,
+      label: draft.label,
+      cep: digitsOnly(draft.cep),
+      street: draft.street.trim(),
+      number: draft.number.trim(),
+      complement: draft.complement?.trim() || undefined,
+      neighborhood: draft.neighborhood.trim(),
+      city: draft.city.trim(),
+      state: draft.state.trim().toUpperCase(),
+    };
+
+    if (phoneDigits) {
+      const profile = upsertPublicCustomerAddress(slug, customerPhone.trim(), {
+        fullName: customerName.trim(),
+        address: normalizedDraft,
+        setAsDefault: savedAddresses.length === 0 || Boolean(draft.isDefault),
+      });
+      setSavedAddresses(profile.addresses);
+      const saved =
+        (draft.id ? profile.addresses.find((a) => a.id === draft.id) : undefined) ||
+        profile.addresses.find(
+          (addr) =>
+            addr.street.trim().toLowerCase() === normalizedDraft.street.toLowerCase() &&
+            addr.number.trim().toLowerCase() === normalizedDraft.number.toLowerCase()
+        ) ||
+        profile.addresses[profile.addresses.length - 1];
+      if (saved) applySavedAddressToForm(saved);
+    } else {
+      const newAddr: SavedCustomerAddress = {
+        ...normalizedDraft,
+        id: normalizedDraft.id || `addr-${Date.now()}`,
+        isDefault: savedAddresses.length === 0 || Boolean(draft.isDefault),
+      };
+      setSavedAddresses((prev) => {
+        const exists = prev.some((a) => a.id === newAddr.id);
+        return exists ? prev.map((a) => (a.id === newAddr.id ? newAddr : a)) : [newAddr, ...prev];
+      });
+      applySavedAddressToForm(newAddr);
+    }
+
+    if (typeof draft.lat === 'number' && typeof draft.lng === 'number') {
+      setAddressCoords({ lat: draft.lat, lng: draft.lng });
+      lastGeocodedQueryRef.current = buildAddressSearchQuery({
+        street: normalizedDraft.street,
+        number: normalizedDraft.number,
+        neighborhood: normalizedDraft.neighborhood,
+        city: normalizedDraft.city,
+        state: normalizedDraft.state,
+        cep: normalizedDraft.cep,
+      });
+    }
+
+    setEditingAddress(null);
+    toast.success(draft.id ? 'Endereço atualizado' : 'Endereço salvo');
   };
 
   const handleOpenAddAddress = () => {
@@ -778,6 +889,7 @@ export function PublicCheckoutView() {
     setSavedAddresses(nextAddresses);
 
     if (selectedAddressId === addrId) {
+      draftAddressLockedRef.current = false;
       const nextDefault = nextAddresses.find((a) => a.isDefault) || nextAddresses[0];
       if (nextDefault) {
         applySavedAddressToForm(nextDefault);
@@ -1374,7 +1486,7 @@ export function PublicCheckoutView() {
                   onChangeDeliveryType={setDeliveryType}
                   savedAddresses={savedAddresses}
                   selectedAddressId={selectedSavedAddress?.id}
-                  onSelectAddress={applySavedAddressToForm}
+                  onSelectAddress={handleSelectSavedAddress}
                   onOpenAddAddress={handleOpenAddAddress}
                   onEditAddress={handleEditSavedAddress}
                   onDeleteAddress={handleDeleteSavedAddress}
@@ -1532,11 +1644,23 @@ export function PublicCheckoutView() {
               setCustomerName(localProfile.fullName);
               hasExistingAccount = true;
             }
-            if (localProfile.addresses.length > 0 && savedAddresses.length === 0) {
-              setSavedAddresses(localProfile.addresses);
-              const defAddr = getDefaultPublicCustomerAddress(slug, verified.phoneDigits);
-              if (defAddr) applySavedAddressToForm(defAddr);
-              hasExistingAccount = true;
+            if (localProfile.addresses.length > 0) {
+              const applyLookupAddr = shouldApplyLookupAddress({
+                source: 'local_profile',
+                draftAddressLocked: draftAddressLockedRef.current,
+                hasSavedAddresses: savedAddresses.length > 0,
+              });
+              if (applyLookupAddr) {
+                setSavedAddresses(localProfile.addresses);
+                const defAddr = getDefaultPublicCustomerAddress(slug, verified.phoneDigits);
+                if (defAddr) applySavedAddressToForm(defAddr);
+                hasExistingAccount = true;
+              } else if (draftAddressLockedRef.current) {
+                setSavedAddresses((prev) =>
+                  mergeLookupAddresses(prev, localProfile.addresses, true)
+                );
+                hasExistingAccount = true;
+              }
             }
           }
 
@@ -1570,65 +1694,9 @@ export function PublicCheckoutView() {
         selectedId={selectedSavedAddress?.id}
         initialMode={addressDialogInitialMode}
         editingAddress={editingAddress}
-        onSelect={(addr) => applySavedAddressToForm(addr)}
-        onCreate={(draft) => {
-          const phoneDigits = digitsOnly(customerPhone);
-          const normalizedDraft = {
-            id: draft.id,
-            label: draft.label,
-            cep: digitsOnly(draft.cep),
-            street: draft.street.trim(),
-            number: draft.number.trim(),
-            complement: draft.complement?.trim() || undefined,
-            neighborhood: draft.neighborhood.trim(),
-            city: draft.city.trim(),
-            state: draft.state.trim().toUpperCase(),
-          };
-
-          if (phoneDigits) {
-            const profile = upsertPublicCustomerAddress(slug, customerPhone.trim(), {
-              fullName: customerName.trim(),
-              address: normalizedDraft,
-              setAsDefault: savedAddresses.length === 0 || Boolean(draft.isDefault),
-            });
-            setSavedAddresses(profile.addresses);
-            const saved =
-              (draft.id ? profile.addresses.find((a) => a.id === draft.id) : undefined) ||
-              profile.addresses.find(
-                (addr) =>
-                  addr.street.trim().toLowerCase() === normalizedDraft.street.toLowerCase() &&
-                  addr.number.trim().toLowerCase() === normalizedDraft.number.toLowerCase()
-              ) ||
-              profile.addresses[profile.addresses.length - 1];
-            if (saved) applySavedAddressToForm(saved);
-          } else {
-            const newAddr: SavedCustomerAddress = {
-              ...normalizedDraft,
-              id: normalizedDraft.id || `addr-${Date.now()}`,
-              isDefault: savedAddresses.length === 0 || Boolean(draft.isDefault),
-            };
-            setSavedAddresses((prev) => {
-              const exists = prev.some((a) => a.id === newAddr.id);
-              return exists ? prev.map((a) => (a.id === newAddr.id ? newAddr : a)) : [newAddr, ...prev];
-            });
-            applySavedAddressToForm(newAddr);
-          }
-
-          if (typeof draft.lat === 'number' && typeof draft.lng === 'number') {
-            setAddressCoords({ lat: draft.lat, lng: draft.lng });
-            lastGeocodedQueryRef.current = buildAddressSearchQuery({
-              street: normalizedDraft.street,
-              number: normalizedDraft.number,
-              neighborhood: normalizedDraft.neighborhood,
-              city: normalizedDraft.city,
-              state: normalizedDraft.state,
-              cep: normalizedDraft.cep,
-            });
-          }
-
-          setEditingAddress(null);
-          toast.success(draft.id ? 'Endereço atualizado' : 'Endereço salvo');
-        }}
+        initialNewAddress={draftAddressSeed}
+        onSelect={handleSelectSavedAddress}
+        onCreate={handleSaveAddressFromDialog}
       />
     </Box>
   );

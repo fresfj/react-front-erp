@@ -45,6 +45,8 @@ type Props = {
   selectedId?: string;
   initialMode?: 'list' | 'create';
   editingAddress?: SavedCustomerAddress | null;
+  /** Pré-preenche "Novo endereço"; manter a referência estável enquanto o diálogo está aberto. */
+  initialNewAddress?: Partial<CheckoutAddressDraft>;
   onSelect: (addr: SavedCustomerAddress) => void;
   onCreate: (addr: CheckoutAddressDraft) => void | Promise<void>;
 };
@@ -102,6 +104,15 @@ const EMPTY_DRAFT: CheckoutAddressDraft = {
   isDefault: false,
 };
 
+function buildNewAddressDraft(seed?: Partial<CheckoutAddressDraft>): CheckoutAddressDraft {
+  return {
+    ...EMPTY_DRAFT,
+    ...seed,
+    cep: seed?.cep ? formatCep(seed.cep) : EMPTY_DRAFT.cep,
+    state: mapBrazilStateToUf(seed?.state),
+  };
+}
+
 export function CheckoutAddressPickerDialog({
   open,
   onClose,
@@ -109,6 +120,7 @@ export function CheckoutAddressPickerDialog({
   selectedId,
   initialMode = 'list',
   editingAddress,
+  initialNewAddress,
   onSelect,
   onCreate,
 }: Props) {
@@ -153,7 +165,7 @@ export function CheckoutAddressPickerDialog({
         });
       } else if (initialMode === 'create') {
         setMode('create');
-        setDraft(EMPTY_DRAFT);
+        setDraft(buildNewAddressDraft(initialNewAddress));
       } else {
         setMode('list');
         setDraft(EMPTY_DRAFT);
@@ -165,7 +177,7 @@ export function CheckoutAddressPickerDialog({
       setLocating(false);
       setGeoError(null);
     }
-  }, [open, editingAddress, initialMode]);
+  }, [open, editingAddress, initialMode, initialNewAddress]);
 
   const handleUseMyLocation = () => {
     setGeoError(null);
@@ -378,7 +390,10 @@ export function CheckoutAddressPickerDialog({
               variant="soft"
               color="primary"
               startIcon={<Iconify icon="mingcute:add-line" width={18} />}
-              onClick={() => setMode('create')}
+              onClick={() => {
+                setDraft(buildNewAddressDraft(initialNewAddress));
+                setMode('create');
+              }}
             >
               Novo endereço
             </Button>
