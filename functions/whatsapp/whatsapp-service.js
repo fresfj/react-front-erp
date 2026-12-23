@@ -351,6 +351,49 @@ async function dispatchEnterpriseWhatsappEvent({
   }
 }
 
+/**
+ * Envio direto de texto pela instância WhatsApp da empresa (uso interno, ex.: OTP do MCP).
+ * Nunca lança erro. O texto pode conter segredos: não é gravado em whatsappLogs nem no console.
+ * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
+ */
+async function sendDirectWhatsappTextForEnterprise({ enterpriseId, phoneDigits, text } = {}) {
+  try {
+    if (!enterpriseId || !phoneDigits || !text) return { ok: false, reason: 'missing_params' };
+    const number = normalizeBrWhatsappNumber(phoneDigits);
+    if (!number) return { ok: false, reason: 'invalid_phone' };
+
+    const snap = await db().doc(`enterprises/${enterpriseId}`).get();
+    if (!snap.exists) return { ok: false, reason: 'enterprise_not_found' };
+    const enterprise = { id: snap.id, ...snap.data() };
+
+    const wa = enterprise.whatsappIntegration || {};
+    if (wa.enabled !== true || !wa.instanceName) {
+      return { ok: false, reason: 'integration_disabled' };
+    }
+
+    const plan = await loadPlanForEnterprise(enterprise);
+    if (!hasActiveUltraWhatsapp(enterprise, plan)) {
+      return { ok: false, reason: 'plan_not_ultra_active' };
+    }
+
+    const evo = await loadEvolutionConfig();
+    if (!evo.baseUrl || !evo.apiKey) return { ok: false, reason: 'evolution_not_configured' };
+
+    await sendEvolutionText({
+      baseUrl: evo.baseUrl,
+      apiKey: evo.apiKey,
+      instanceName: wa.instanceName,
+      number,
+      text,
+    });
+    return { ok: true };
+  } catch (err) {
+    // A mensagem de erro da Evolution pode ecoar o texto enviado; registra só nome/status.
+    console.error('sendDirectWhatsappTextForEnterprise error:', err?.name, err?.status || '');
+    return { ok: false, reason: 'send_failed' };
+  }
+}
+
 // ----------------------------------------------------------------------
 // Cloud Functions — Platform Admin (Configuração Global Evolution API)
 // ----------------------------------------------------------------------
@@ -1955,6 +1998,7 @@ module.exports = {
   formatOrderItemsText,
   hasActiveUltraWhatsapp,
   dispatchEnterpriseWhatsappEvent,
+  sendDirectWhatsappTextForEnterprise,
   handleEvolutionInboundWebhook,
   handleWhatsappN8nBridge,
 };
