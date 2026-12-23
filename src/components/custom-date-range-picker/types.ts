@@ -15,6 +15,7 @@ export type UseDateRangePickerReturn = {
   //
   selected?: boolean;
   error?: boolean;
+  errorMessage?: string;
   //
   label?: string;
   shortLabel?: string;

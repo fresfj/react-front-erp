@@ -50,6 +50,15 @@ export function resolvePreviousPeriodBounds(
 
   const startDay = currentBounds.start.startOf('day');
   const endDay = currentBounds.end.endOf('day');
+
+  if (preset === 'last_month') {
+    const prevMonth = startDay.subtract(1, 'month');
+    return {
+      start: prevMonth.startOf('month'),
+      end: prevMonth.endOf('month'),
+    };
+  }
+
   const spanDays = Math.max(1, endDay.startOf('day').diff(startDay, 'day') + 1);
 
   return {

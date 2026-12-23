@@ -1,1 +1,10 @@
-export type DateFilterPreset = 'today' | '7d' | '30d' | '90d' | 'all' | 'custom';
+export type DateFilterPreset =
+  | 'today'
+  | 'yesterday'
+  | '7d'
+  | '30d'
+  | 'this_month'
+  | 'last_month'
+  | '90d'
+  | 'all'
+  | 'custom';

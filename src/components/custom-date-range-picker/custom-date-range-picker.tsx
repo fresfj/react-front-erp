@@ -18,6 +18,7 @@ import type { UseDateRangePickerReturn } from './types';
 export function CustomDateRangePicker({
   open,
   error,
+  errorMessage,
   endDate,
   onClose,
   startDate,
@@ -74,7 +75,7 @@ export function CustomDateRangePicker({
 
         {error && (
           <FormHelperText error sx={{ px: 2 }}>
-            End date must be later than start date
+            {errorMessage || 'End date must be later than start date'}
           </FormHelperText>
         )}
       </DialogContent>

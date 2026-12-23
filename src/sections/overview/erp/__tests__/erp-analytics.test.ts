@@ -69,6 +69,21 @@ describe('erp-analytics', () => {
     });
     expect(prev?.start?.format('YYYY-MM-DD')).toBe('2026-11-03');
     expect(prev?.end?.format('YYYY-MM-DD')).toBe('2026-11-09');
+
+    const prevMonth = resolvePreviousPeriodBounds('last_month', {
+      start: dayjs('2026-11-01').startOf('day'),
+      end: dayjs('2026-11-30').endOf('day'),
+    });
+    expect(prevMonth?.start?.format('YYYY-MM-DD')).toBe('2026-10-01');
+    expect(prevMonth?.end?.format('YYYY-MM-DD')).toBe('2026-10-31');
+
+    const prevYesterday = resolvePreviousPeriodBounds('yesterday', {
+      start: dayjs('2026-12-22').startOf('day'),
+      end: dayjs('2026-12-22').endOf('day'),
+    });
+    expect(prevYesterday?.start?.format('YYYY-MM-DD')).toBe('2026-12-21');
+    expect(prevYesterday?.end?.format('YYYY-MM-DD')).toBe('2026-12-21');
+
     expect(resolvePreviousPeriodBounds('all', { start: null, end: null })).toBeNull();
   });
 
