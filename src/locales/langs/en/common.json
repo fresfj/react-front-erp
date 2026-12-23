@@ -14,6 +14,7 @@
     "app": "General",
     "sellerHome": "My day",
     "salesFinance": "Sales & Finance",
+    "menuAnalytics": "Digital Menu",
     "production": "Production",
     "management": "Management",
     "finance": "Finance",
@@ -1362,6 +1363,119 @@
       "personalitySection": "Personality",
       "ordersSection": "Orders & Support",
       "save": "Save AI Assistant"
+    }
+  },
+  "menuAnalytics": {
+    "title": "Menu: Views × Conversion",
+    "breadcrumb": "Digital Menu",
+    "openStore": "Open menu",
+    "configureStore": "Configure online store",
+    "telemetryNoticeTitle": "View telemetry recently enabled",
+    "telemetryNoticeBody": "No storefront visits recorded in the selected period yet. Once customers browse your Digital Menu, funnel and conversion rates will populate automatically. Online orders, product rankings and add-ons below already reflect real history.",
+    "kpi": {
+      "menuViews": "Menu visits",
+      "uniqueSessions": "{{count}} unique sessions",
+      "productViews": "Item views",
+      "viewsPerVisit": "{{avg}} items per visit",
+      "conversion": "Overall conversion",
+      "checkoutCompletion": "Checkout completion: {{rate}}",
+      "onlineRevenue": "Menu revenue",
+      "ordersCount": "{{count}} completed orders",
+      "complementsRevenue": "Add-ons revenue",
+      "adoptionRate": "Included in {{rate}} of orders"
+    },
+    "funnel": {
+      "title": "Digital Menu Funnel",
+      "subheader": "Customer journey from menu open to order confirmation",
+      "steps": {
+        "menu_view": "Menu visits",
+        "product_view": "Viewed a product",
+        "add_to_cart": "Added to bag",
+        "checkout_start": "Started checkout",
+        "order_completed": "Completed orders"
+      },
+      "fromPrevious": "{{rate}} of previous step",
+      "fromStart": "{{rate}} from start",
+      "bottleneckTitle": "Biggest drop: {{from}} → {{to}} (-{{drop}}%)",
+      "bottleneckHints": {
+        "product_view": "Few visitors open items. Review cover photos, category order, and featured products.",
+        "add_to_cart": "Customers view products without adding to bag. Review pricing, descriptions, and required options.",
+        "checkout_start": "Items stay in the bag. Check minimum order amount, delivery fee, or checkout CTA visibility.",
+        "order_completed": "Checkout abandonment. Review delivery ETA, fees, payment options, and phone verification."
+      },
+      "emptyTitle": "No visits recorded in this period",
+      "emptyDescription": "Share your Digital Menu link with customers to start measuring the conversion funnel."
+    },
+    "trend": {
+      "title": "Daily trend: Visits × Orders",
+      "subheader": "Day-by-day Digital Menu traffic and completed orders",
+      "menuViews": "Menu visits",
+      "productViews": "Item views",
+      "orders": "Completed orders"
+    },
+    "quadrants": {
+      "all": "All items",
+      "champion": "Champions",
+      "championHint": "Strong demand and high conversion",
+      "high_views_low_conversion": "High views / Low conversion",
+      "high_views_low_conversionHint": "Attract clicks but don't convert — review photo/price",
+      "promising": "Promising",
+      "promisingHint": "Convert well — give them more visibility",
+      "low_result": "Low result",
+      "low_resultHint": "Low sales or invisible in the menu"
+    },
+    "topBottom": {
+      "title": "Best sellers × Slow movers",
+      "subheader": "Ranking of products published in the Digital Menu for this period",
+      "tabTop": "Best sellers",
+      "tabLeast": "Slow movers / No sales",
+      "noSales": "No sales in period",
+      "viewsCount": "{{count}} views",
+      "qtySold": "{{qty}} units",
+      "editProduct": "Edit"
+    },
+    "table": {
+      "title": "Views × Conversion by Product",
+      "subheader": "All active Digital Menu items (including zero-sale products)",
+      "searchPlaceholder": "Search by name or SKU...",
+      "allCategories": "All categories",
+      "colProduct": "Product",
+      "colQuadrant": "Classification",
+      "colViews": "Views",
+      "colAddToCart": "Added to bag",
+      "colOrders": "Orders / Qty",
+      "colConversion": "Conversion",
+      "colRevenue": "Revenue",
+      "pausedBadge": "Off menu",
+      "directOrderBadge": "Direct order",
+      "exportCsv": "CSV",
+      "exportXlsx": "Excel",
+      "emptyTitle": "No products match this filter",
+      "emptyDescription": "Adjust the search, category, or classification filter, or publish products to your Digital Menu."
+    },
+    "complements": {
+      "title": "Add-ons & Complements Performance",
+      "subheader": "Impact of add-ons on average ticket and ranking of top choices",
+      "ticketWith": "Avg ticket WITH add-ons",
+      "ticketWithout": "Avg ticket WITHOUT add-ons",
+      "ticketLift": "Average ticket lift",
+      "adoption": "Adoption rate",
+      "shareOfRevenue": "{{rate}} of online subtotal",
+      "tabOptions": "By add-on",
+      "tabGroups": "By group",
+      "colOption": "Add-on",
+      "colGroup": "Group",
+      "colSelections": "Selections",
+      "colQty": "Qty sold",
+      "colAvgPrice": "Avg price",
+      "colRevenue": "Revenue",
+      "colShare": "Share",
+      "inactiveBadge": "Inactive",
+      "emptyNoGroupsTitle": "No add-on groups configured",
+      "emptyNoGroupsDescription": "Create complement groups on your products to increase Digital Menu average order value.",
+      "emptyNoOrdersTitle": "No add-ons selected in this period",
+      "emptyNoOrdersDescription": "No online orders in this period included paid or optional complements.",
+      "goToProducts": "Manage products"
     }
   }
 }

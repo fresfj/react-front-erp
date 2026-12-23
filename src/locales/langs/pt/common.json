@@ -14,6 +14,7 @@
     "app": "Geral",
     "sellerHome": "Meu dia",
     "salesFinance": "Vendas & Financeiro",
+    "menuAnalytics": "Cardápio Digital",
     "production": "Produção",
     "management": "Gestão",
     "finance": "Financeiro",
@@ -1362,6 +1363,119 @@
       "personalitySection": "Personalidade",
       "ordersSection": "Pedidos e atendimento",
       "save": "Salvar Atendente IA"
+    }
+  },
+  "menuAnalytics": {
+    "title": "Cardápio: Visualização × Conversão",
+    "breadcrumb": "Cardápio Digital",
+    "openStore": "Abrir cardápio",
+    "configureStore": "Configurar loja online",
+    "telemetryNoticeTitle": "Telemetria de visualizações recém-ativada",
+    "telemetryNoticeBody": "Ainda não há registros de visitas no período selecionado. Assim que clientes acessarem seu Cardápio Digital, o funil e as taxas de conversão serão preenchidos automaticamente. Pedidos online, ranking de saída e adicionais abaixo já refletem o histórico real.",
+    "kpi": {
+      "menuViews": "Visitas ao cardápio",
+      "uniqueSessions": "{{count}} sessões únicas",
+      "productViews": "Visualizações de itens",
+      "viewsPerVisit": "{{avg}} itens por visita",
+      "conversion": "Conversão geral",
+      "checkoutCompletion": "Fechamento do checkout: {{rate}}",
+      "onlineRevenue": "Receita do cardápio",
+      "ordersCount": "{{count}} pedidos concluídos",
+      "complementsRevenue": "Receita de adicionais",
+      "adoptionRate": "Presente em {{rate}} dos pedidos"
+    },
+    "funnel": {
+      "title": "Funil do Cardápio Digital",
+      "subheader": "Jornada do cliente da abertura do link até a confirmação do pedido",
+      "steps": {
+        "menu_view": "Visitas ao cardápio",
+        "product_view": "Visualizaram um produto",
+        "add_to_cart": "Adicionaram à sacola",
+        "checkout_start": "Iniciaram o checkout",
+        "order_completed": "Pedidos concluídos"
+      },
+      "fromPrevious": "{{rate}} da etapa anterior",
+      "fromStart": "{{rate}} do início",
+      "bottleneckTitle": "Maior gargalo: {{from}} → {{to}} (-{{drop}}%)",
+      "bottleneckHints": {
+        "product_view": "Poucos visitantes clicam nos itens. Revise fotos de capa, ordem das categorias e destaques.",
+        "add_to_cart": "Clientes abrem o produto mas não colocam na sacola. Revise preço, descrição e opções obrigatórias.",
+        "checkout_start": "Itens ficam parados na sacola. Verifique pedido mínimo, frete ou clareza do botão de finalizar.",
+        "order_completed": "Abandono no checkout. Revise prazo de entrega, taxas, formas de pagamento e verificação de telefone."
+      },
+      "emptyTitle": "Sem visitas registradas no período",
+      "emptyDescription": "Compartilhe o link do seu Cardápio Digital com os clientes para começar a medir o funil de conversão."
+    },
+    "trend": {
+      "title": "Evolução diária: Visitas × Pedidos",
+      "subheader": "Acompanhamento dia a dia do tráfego e fechamento no Cardápio Digital",
+      "menuViews": "Visitas ao cardápio",
+      "productViews": "Visualizações de itens",
+      "orders": "Pedidos concluídos"
+    },
+    "quadrants": {
+      "all": "Todos os itens",
+      "champion": "Campeões",
+      "championHint": "Boa procura e alta conversão",
+      "high_views_low_conversion": "Alta visita / Baixa conversão",
+      "high_views_low_conversionHint": "Atraem cliques, mas não fecham — revise foto/preço",
+      "promising": "Promissores",
+      "promisingHint": "Convertem bem — dê mais destaque",
+      "low_result": "Pouco resultado",
+      "low_resultHint": "Pouca saída ou invisíveis no cardápio"
+    },
+    "topBottom": {
+      "title": "Mais vendem × Menos vendem",
+      "subheader": "Ranking dos produtos publicados no Cardápio Digital no período",
+      "tabTop": "Mais vendem",
+      "tabLeast": "Menos vendem / Sem saída",
+      "noSales": "Sem vendas no período",
+      "viewsCount": "{{count}} visualizações",
+      "qtySold": "{{qty}} un",
+      "editProduct": "Editar"
+    },
+    "table": {
+      "title": "Visualização × Conversão por Produto",
+      "subheader": "Todos os itens ativos do Cardápio Digital (incluindo itens sem saída)",
+      "searchPlaceholder": "Buscar por nome ou SKU...",
+      "allCategories": "Todas as categorias",
+      "colProduct": "Produto",
+      "colQuadrant": "Classificação",
+      "colViews": "Visualizações",
+      "colAddToCart": "Na sacola",
+      "colOrders": "Pedidos / Qtd",
+      "colConversion": "Conversão",
+      "colRevenue": "Receita",
+      "pausedBadge": "Fora do cardápio",
+      "directOrderBadge": "Compra direta",
+      "exportCsv": "CSV",
+      "exportXlsx": "Excel",
+      "emptyTitle": "Nenhum produto encontrado para este filtro",
+      "emptyDescription": "Ajuste a busca, categoria ou classificação selecionada, ou publique produtos no Cardápio Digital."
+    },
+    "complements": {
+      "title": "Desempenho de Adicionais e Complementos",
+      "subheader": "Impacto dos opcionais no ticket médio e ranking dos mais escolhidos",
+      "ticketWith": "Ticket médio COM adicionais",
+      "ticketWithout": "Ticket médio SEM adicionais",
+      "ticketLift": "Ganho no ticket médio",
+      "adoption": "Taxa de adesão",
+      "shareOfRevenue": "{{rate}} do subtotal online",
+      "tabOptions": "Por adicional",
+      "tabGroups": "Por grupo",
+      "colOption": "Adicional",
+      "colGroup": "Grupo",
+      "colSelections": "Escolhas",
+      "colQty": "Qtd vendida",
+      "colAvgPrice": "Preço médio",
+      "colRevenue": "Receita",
+      "colShare": "Participação",
+      "inactiveBadge": "Inativo",
+      "emptyNoGroupsTitle": "Nenhum grupo de adicionais cadastrado",
+      "emptyNoGroupsDescription": "Cadastre grupos de complementos nos produtos para aumentar o ticket médio do Cardápio Digital.",
+      "emptyNoOrdersTitle": "Sem adicionais escolhidos no período",
+      "emptyNoOrdersDescription": "Nenhum pedido online do período incluiu complementos pagos ou opcionais.",
+      "goToProducts": "Gerenciar produtos"
     }
   }
 }

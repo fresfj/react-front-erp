@@ -166,6 +166,7 @@ export const paths = {
     general: {
       app: ROOTS.DASHBOARD,
       salesFinance: `${ROOTS.DASHBOARD}/sales-finance`,
+      menuAnalytics: `${ROOTS.DASHBOARD}/menu-analytics`,
       production: `${ROOTS.DASHBOARD}/production`,
       ecommerce: `${ROOTS.DASHBOARD}/ecommerce`,
       analytics: `${ROOTS.DASHBOARD}/analytics`,

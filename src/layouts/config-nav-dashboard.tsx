@@ -79,6 +79,15 @@ export function useNavData(options?: { onlineOrdersCount?: number }): NavSection
               },
             ]
           : []),
+      ...(perms.has('dre') || perms.has('products') || isAdminOrGestor
+        ? [
+            {
+              title: t('nav.menuAnalytics', { defaultValue: 'Cardápio Digital' }),
+              path: paths.dashboard.general.menuAnalytics,
+              icon: ICONS.product,
+            },
+          ]
+        : []),
       ...(perms.has('processing') || isAdminOrGestor
         ? [
             {

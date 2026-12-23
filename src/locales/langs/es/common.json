@@ -14,6 +14,7 @@
     "app": "General",
     "sellerHome": "Mi día",
     "salesFinance": "Ventas y Finanzas",
+    "menuAnalytics": "Menú Digital",
     "production": "Producción",
     "management": "Gestión",
     "finance": "Financiero",
@@ -1362,6 +1363,119 @@
       "personalitySection": "Personalidad",
       "ordersSection": "Pedidos y atención",
       "save": "Guardar Asistente IA"
+    }
+  },
+  "menuAnalytics": {
+    "title": "Menú: Visualización × Conversión",
+    "breadcrumb": "Menú Digital",
+    "openStore": "Abrir menú",
+    "configureStore": "Configurar tienda online",
+    "telemetryNoticeTitle": "Telemetría de vistas recién activada",
+    "telemetryNoticeBody": "Aún no hay visitas registradas en el período seleccionado. En cuanto los clientes naveguen por tu Menú Digital, el embudo y las tasas de conversión se completarán automáticamente. Los pedidos online, rankings y adicionales abajo ya reflejan el historial real.",
+    "kpi": {
+      "menuViews": "Visitas al menú",
+      "uniqueSessions": "{{count}} sesiones únicas",
+      "productViews": "Vistas de productos",
+      "viewsPerVisit": "{{avg}} ítems por visita",
+      "conversion": "Conversión general",
+      "checkoutCompletion": "Cierre de checkout: {{rate}}",
+      "onlineRevenue": "Ingresos del menú",
+      "ordersCount": "{{count}} pedidos completados",
+      "complementsRevenue": "Ingresos de adicionales",
+      "adoptionRate": "Presente en {{rate}} de pedidos"
+    },
+    "funnel": {
+      "title": "Embudo del Menú Digital",
+      "subheader": "Recorrido del cliente desde abrir el menú hasta confirmar el pedido",
+      "steps": {
+        "menu_view": "Visitas al menú",
+        "product_view": "Vieron un producto",
+        "add_to_cart": "Agregaron al carrito",
+        "checkout_start": "Iniciaron el checkout",
+        "order_completed": "Pedidos completados"
+      },
+      "fromPrevious": "{{rate}} del paso anterior",
+      "fromStart": "{{rate}} desde el inicio",
+      "bottleneckTitle": "Mayor caída: {{from}} → {{to}} (-{{drop}}%)",
+      "bottleneckHints": {
+        "product_view": "Pocos visitantes abren ítems. Revisa fotos de portada, orden de categorías y destacados.",
+        "add_to_cart": "Ven el producto pero no lo agregan. Revisa precio, descripción y opciones obligatorias.",
+        "checkout_start": "Los ítems quedan en el carrito. Revisa pedido mínimo, envío o visibilidad del botón.",
+        "order_completed": "Abandono en el checkout. Revisa tiempo de entrega, tarifas, métodos de pago y validación."
+      },
+      "emptyTitle": "Sin visitas registradas en el período",
+      "emptyDescription": "Comparte el enlace de tu Menú Digital para empezar a medir el embudo de conversión."
+    },
+    "trend": {
+      "title": "Evolución diaria: Visitas × Pedidos",
+      "subheader": "Seguimiento diario de tráfico y cierre en el Menú Digital",
+      "menuViews": "Visitas al menú",
+      "productViews": "Vistas de ítems",
+      "orders": "Pedidos completados"
+    },
+    "quadrants": {
+      "all": "Todos los ítems",
+      "champion": "Campeones",
+      "championHint": "Alta demanda y buena conversión",
+      "high_views_low_conversion": "Alta visita / Baja conversión",
+      "high_views_low_conversionHint": "Atraen clics pero no cierran — revisa foto/precio",
+      "promising": "Prometedores",
+      "promisingHint": "Convierten bien — dales más visibilidad",
+      "low_result": "Poco resultado",
+      "low_resultHint": "Pocas ventas o invisibles en el menú"
+    },
+    "topBottom": {
+      "title": "Más vendidos × Menos vendidos",
+      "subheader": "Ranking de productos publicados en el Menú Digital en el período",
+      "tabTop": "Más vendidos",
+      "tabLeast": "Menos vendidos / Sin salida",
+      "noSales": "Sin ventas en el período",
+      "viewsCount": "{{count}} vistas",
+      "qtySold": "{{qty}} uds",
+      "editProduct": "Editar"
+    },
+    "table": {
+      "title": "Visualización × Conversión por Producto",
+      "subheader": "Todos los ítems activos del Menú Digital (incluyendo ítems sin salida)",
+      "searchPlaceholder": "Buscar por nombre o SKU...",
+      "allCategories": "Todas las categorías",
+      "colProduct": "Producto",
+      "colQuadrant": "Clasificación",
+      "colViews": "Vistas",
+      "colAddToCart": "Al carrito",
+      "colOrders": "Pedidos / Cant.",
+      "colConversion": "Conversión",
+      "colRevenue": "Ingresos",
+      "pausedBadge": "Fuera del menú",
+      "directOrderBadge": "Compra directa",
+      "exportCsv": "CSV",
+      "exportXlsx": "Excel",
+      "emptyTitle": "No hay productos para este filtro",
+      "emptyDescription": "Ajusta la búsqueda, categoría o clasificación, o publica productos en el Menú Digital."
+    },
+    "complements": {
+      "title": "Rendimiento de Adicionales y Complementos",
+      "subheader": "Impacto de los adicionales en el ticket promedio y ranking de los más elegidos",
+      "ticketWith": "Ticket promedio CON adicionales",
+      "ticketWithout": "Ticket promedio SIN adicionales",
+      "ticketLift": "Aumento en ticket promedio",
+      "adoption": "Tasa de adopción",
+      "shareOfRevenue": "{{rate}} del subtotal online",
+      "tabOptions": "Por adicional",
+      "tabGroups": "Por grupo",
+      "colOption": "Adicional",
+      "colGroup": "Grupo",
+      "colSelections": "Elecciones",
+      "colQty": "Cant. vendida",
+      "colAvgPrice": "Precio promedio",
+      "colRevenue": "Ingresos",
+      "colShare": "Participación",
+      "inactiveBadge": "Inactivo",
+      "emptyNoGroupsTitle": "Sin grupos de adicionales configurados",
+      "emptyNoGroupsDescription": "Configura grupos de complementos en tus productos para aumentar el ticket promedio del Menú Digital.",
+      "emptyNoOrdersTitle": "Sin adicionales elegidos en el período",
+      "emptyNoOrdersDescription": "Ningún pedido online del período incluyó complementos pagos u opcionales.",
+      "goToProducts": "Gestionar productos"
     }
   }
 }
