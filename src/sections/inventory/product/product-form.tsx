@@ -6,6 +6,7 @@ import type {
   Product,
   ProductType,
   ProductComboItem,
+  ProductRecipeItem,
   ProductServingTemp,
   ProductDiscountType,
 } from 'src/api/firestore/products';
@@ -78,6 +79,8 @@ import {
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { sanitizeRecipeItems } from './recipe-cost';
+import { ProductRecipeSection } from './product-recipe-section';
 import { formatComplementRuleSummary } from './complement-rules';
 
 // ----------------------------------------------------------------------
@@ -180,6 +183,7 @@ export function ProductForm({ currentProduct }: Props) {
   );
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  const [recipeCandidates, setRecipeCandidates] = useState<Product[]>([]);
   const [productCategories, setProductCategories] = useState<ProductCategory[]>([]);
   const [complementGroups, setComplementGroups] = useState<ComplementGroup[]>([]);
   const [selectedComplementGroupIds, setSelectedComplementGroupIds] = useState<string[]>([]);
@@ -187,6 +191,9 @@ export function ProductForm({ currentProduct }: Props) {
   const [enterpriseTaxRegime, setEnterpriseTaxRegime] = useState<TaxRegime | null>(null);
   const [comboItems, setComboItems] = useState<ProductComboItem[]>(
     currentProduct?.comboItems || []
+  );
+  const [recipeItems, setRecipeItems] = useState<ProductRecipeItem[]>(
+    currentProduct?.recipeItems || []
   );
   const [comboPickId, setComboPickId] = useState('');
   const [comboPickQty, setComboPickQty] = useState(1);
@@ -322,6 +329,7 @@ export function ProductForm({ currentProduct }: Props) {
           (p) => p.active && p.type === 'finished' && !p.isCombo && p.id !== currentProduct?.id
         )
       );
+      setRecipeCandidates(prods.filter((p) => p.active && p.id !== currentProduct?.id));
       setEnterpriseTaxRegime(ent?.taxRegime || null);
       setProductCategories(cats);
       setComplementGroups(groups);
@@ -351,6 +359,7 @@ export function ProductForm({ currentProduct }: Props) {
     if (currentProduct) {
       reset(defaultValues);
       setComboItems(currentProduct.comboItems || []);
+      setRecipeItems(currentProduct.recipeItems || []);
     }
   }, [currentProduct, defaultValues, reset]);
 
@@ -415,6 +424,10 @@ export function ProductForm({ currentProduct }: Props) {
         servingTemperature: data.servingTemperature !== 'none' ? data.servingTemperature : undefined,
         isCombo: data.isCombo,
         comboItems: data.isCombo && comboItems.length > 0 ? comboItems : undefined,
+        recipeItems:
+          data.type === 'finished'
+            ? sanitizeRecipeItems(recipeItems, currentProduct?.id)
+            : [],
         servesCount: data.servesCount && data.servesCount > 0 ? Math.round(data.servesCount) : undefined,
         featured: data.featured,
         minStock: data.minStock,
@@ -1239,6 +1252,20 @@ export function ProductForm({ currentProduct }: Props) {
         <Stack spacing={{ xs: 3, md: 5 }} sx={{ mx: 'auto', maxWidth: { xs: 720, xl: 880 } }}>
           {renderDetails}
           {renderCatalogExtras}
+          {productType === 'finished' && (
+            <ProductRecipeSection
+              currentProductId={currentProduct?.id}
+              productUnit={watch('unit')}
+              salePrice={watchedSalePrice}
+              candidates={recipeCandidates}
+              value={recipeItems}
+              onChange={setRecipeItems}
+              onApplyCostPrice={(nextCost) => {
+                setValue('costPrice', nextCost, { shouldDirty: true });
+                toast.success('Custo teórico da ficha aplicado ao Preço de Custo!');
+              }}
+            />
+          )}
           {renderComplements}
           {renderProperties}
           {renderPricing}
