@@ -62,7 +62,6 @@ import { usePublicStorefront } from '../public-storefront-context';
 import { PublicTableOrderDialog } from '../public-table-order-dialog';
 import { PublicTableTrackerDrawer } from '../public-table-tracker-drawer';
 import { StorefrontReorderCarousel } from '../storefront-reorder-carousel';
-import { PublicCustomerAccountDrawer } from '../public-customer-account-drawer';
 import { StorefrontBestSellersCarousel } from '../storefront-best-sellers-carousel';
 import { PublicStoreSeoHead, buildStoreSharePayload } from '../public-store-seo-head';
 import {
@@ -111,7 +110,6 @@ export function PublicStorefrontView() {
 
   // Perfil da Loja Drawer, Conta do Usuário Autenticado, Compartilhamento e Dropdown de Categorias
   const [profileOpen, setProfileOpen] = useState(false);
-  const [accountDrawerOpen, setAccountDrawerOpen] = useState(false);
   const [verifiedCustomer, setVerifiedCustomer] = useState<VerifiedPublicCustomer | null>(() =>
     getVerifiedPublicCustomer(slug)
   );
@@ -776,7 +774,7 @@ export function PublicStorefrontView() {
             {/* Botão Menu do Usuário Autenticado (exclusivo para pedidos online — oculto no modo Mesa) */}
             {!isTableMode && verifiedCustomer && (
               <ButtonBase
-                onClick={() => setAccountDrawerOpen(true)}
+                onClick={() => navigate(paths.publicStore.account(slug))}
                 sx={{
                   position: 'absolute',
                   top: 12,
@@ -1898,20 +1896,6 @@ export function PublicStorefrontView() {
           )}
         </MenuList>
       </CustomPopover>
-
-      {!isTableMode && (
-        <PublicCustomerAccountDrawer
-          open={accountDrawerOpen}
-          slug={slug}
-          storeName={store.storeName}
-          loyalty={store.loyalty}
-          customer={verifiedCustomer}
-          onClose={() => setAccountDrawerOpen(false)}
-          onOpenMyOrders={() => navigate(paths.publicStore.orders(slug))}
-          onCustomerUpdated={(next) => setVerifiedCustomer(next)}
-          onSignedOut={() => setVerifiedCustomer(null)}
-        />
-      )}
     </Box>
   );
 }

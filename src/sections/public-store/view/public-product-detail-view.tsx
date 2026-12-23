@@ -459,27 +459,6 @@ export function PublicProductDetailView() {
             >
               <StorefrontLazyImage src={product.imageUrl} alt={product.name} eager iconSize={52} />
 
-              {product.featured && (
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    top: 12,
-                    left: 12,
-                    zIndex: 2,
-                    bgcolor: 'rgba(253, 186, 116, 0.94)',
-                    color: '#7C2D12',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    px: 1.25,
-                    py: 0.45,
-                    borderRadius: 1.5,
-                    boxShadow: '0 2px 8px rgba(0,0,0,0.14)',
-                  }}
-                >
-                  🔥 O favorito!
-                </Box>
-              )}
-
               <ProductImageBadges
                 servingTemperature={product.servingTemperature}
                 isCombo={product.isCombo}

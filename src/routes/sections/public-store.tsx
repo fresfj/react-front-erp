@@ -11,6 +11,7 @@ import { PublicStorefrontProvider } from 'src/sections/public-store/public-store
 const StorefrontPage = lazy(() => import('src/pages/public-store/storefront'));
 const ProductDetailPage = lazy(() => import('src/pages/public-store/product-detail'));
 const CheckoutPage = lazy(() => import('src/pages/public-store/checkout'));
+const AccountPage = lazy(() => import('src/pages/public-store/account'));
 const OrdersPage = lazy(() => import('src/pages/public-store/orders'));
 const OrderStatusPage = lazy(() => import('src/pages/public-store/order-status'));
 
@@ -33,6 +34,7 @@ export const publicStoreRoutes = [
       { path: ':slug/mesa/:tableCode/produto/:productSlug', element: <ProductDetailPage /> },
       { path: ':slug/checkout', element: <CheckoutPage /> },
       { path: ':slug/mesa/:tableCode/checkout', element: <CheckoutPage /> },
+      { path: ':slug/conta', element: <AccountPage /> },
       { path: ':slug/orders', element: <OrdersPage /> },
       { path: ':slug/order/:orderId', element: <OrderStatusPage /> },
     ],

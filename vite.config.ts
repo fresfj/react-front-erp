@@ -7,6 +7,36 @@ import react from '@vitejs/plugin-react-swc';
 
 const PORT = 8080;
 const env = loadEnv('all', process.cwd());
+
+const DEFAULT_AI_GATEWAY_URL =
+  'https://us-central1-checkout-shop-b5bb3.cloudfunctions.net/aiGatewayHttp';
+const DEFAULT_WALLET_GATEWAY_URL =
+  'https://us-central1-checkout-shop-b5bb3.cloudfunctions.net/walletGatewayHttp';
+
+function buildGatewayProxy(rawUrl: string) {
+  const parsed = new URL(rawUrl);
+  const basePath = parsed.pathname.replace(/\/$/, '');
+  return {
+    target: parsed.origin,
+    changeOrigin: true,
+    rewrite: (reqPath: string) => `${basePath}${reqPath}`,
+  };
+}
+
+const aiGatewayProxy = buildGatewayProxy(env.VITE_AI_GATEWAY_URL || DEFAULT_AI_GATEWAY_URL);
+const walletGatewayProxy = buildGatewayProxy(
+  env.VITE_WALLET_GATEWAY_URL || DEFAULT_WALLET_GATEWAY_URL
+);
+
+const devGatewayProxy = {
+  '^/p/[^/]+/llms\\.(txt|md)$': aiGatewayProxy,
+  '^/llms(-full)?\\.txt$': aiGatewayProxy,
+  '^/sitemap\\.xml$': aiGatewayProxy,
+  '^/\\.well-known/mcp(/.*)?$': aiGatewayProxy,
+  '^/mcp$': aiGatewayProxy,
+  '/wallet': walletGatewayProxy,
+};
+
 export default defineConfig({
   // base: env.VITE_BASE_PATH,
   plugins: [
@@ -34,6 +64,6 @@ export default defineConfig({
       },
     ],
   },
-  server: { port: PORT, host: true },
-  preview: { port: PORT, host: true },
+  server: { port: PORT, host: true, proxy: devGatewayProxy },
+  preview: { port: PORT, host: true, proxy: devGatewayProxy },
 });
