@@ -87,12 +87,138 @@
     "title": "Filtro de período",
     "overviewTitle": "Filtro de período de ventas e indicadores",
     "today": "Hoy",
+    "yesterday": "Ayer",
     "last7Days": "Últimos 7 días",
     "last30Days": "30 días",
+    "thisMonth": "Este mes",
+    "lastMonth": "Mes pasado",
     "last90Days": "90 días",
     "all": "Todo el período",
     "custom": "Personalizado",
-    "pickRange": "Seleccionar período"
+    "pickRange": "Seleccionar período",
+    "pickRangeMax": "Seleccionar período (máx. {{maxDays}} días)",
+    "maxRangeError": "Selecciona un rango de como máximo {{maxDays}} días.",
+    "invalidRange": "La fecha final debe ser igual o posterior a la inicial.",
+    "refresh": "Actualizar datos",
+    "updatedAt": "Actualizado a las {{time}}"
+  },
+  "dashboardAnalytics": {
+    "scopes": {
+      "all_channels": "Todas las plataformas",
+      "digital_only": "Solo menú digital",
+      "financial_accrual": "Base devengada"
+    },
+    "channels": {
+      "pos": "PDV / Tienda",
+      "table": "Mesas / Salón",
+      "online_catalog": "Menú Digital",
+      "order_manager": "Gestor / WhatsApp"
+    },
+    "groups": {
+      "all": "Todos",
+      "champion": "Campeón",
+      "champions": "Campeones",
+      "promising": "Prometedor",
+      "low_result": "Bajo resultado"
+    },
+    "health": {
+      "title": "Salud del Sistema",
+      "whatToDoNow": "Qué hacer ahora",
+      "allClear": "Sin cuellos de botella operativos ni financieros en este momento.",
+      "badge": {
+        "healthy": "Saludable",
+        "attention": "Atención",
+        "critical": "Acción inmediata"
+      },
+      "status": {
+        "healthySummary": "Operación saludable — todo bajo control en el período.",
+        "attentionSummary": "{{warnings}} punto(s) requieren atención para evitar pérdida de ventas o stock.",
+        "criticalSummary": "{{criticals}} alerta(s) crítica(s) y {{warnings}} punto(s) de atención ahora."
+      },
+      "actions": {
+        "cashClosed": {
+          "title": "Caja cerrada en este momento",
+          "description": "PDV, Mesas y Pedidos Online requieren una caja abierta para operar.",
+          "cta": "Abrir caja"
+        },
+        "stuckOrders": {
+          "title": "{{count}} pedido(s) online pendientes hace más de {{minutes}} min",
+          "description": "Los pedidos detenidos reducen la conversión y el SLA de entrega.",
+          "cta": "Ver cola"
+        },
+        "lowStock": {
+          "title": "{{count}} producto(s) por debajo del stock mínimo",
+          "description": "Repón insumos o produce nuevos lotes para evitar quiebres.",
+          "cta": "Reponer stock"
+        },
+        "expiringBatches": {
+          "title": "{{count}} lote(s) próximos a vencer (≤ 7 días)",
+          "description": "Prioriza la rotación FIFO para evitar desperdicio.",
+          "cta": "Ver lotes FIFO"
+        },
+        "incompleteRecipes": {
+          "title": "{{count}} ficha(s) técnica(s) incompleta(s)",
+          "description": "Completa las cantidades de insumos para calcular el consumo exacto.",
+          "cta": "Corregir fichas"
+        },
+        "overdueObligations": {
+          "title": "Cuentas vencidas pendientes",
+          "description": "Existen cuentas por pagar o cobrar con fecha vencida.",
+          "cta": "Ver vencidas"
+        },
+        "missingUtm": {
+          "title": "0 pedidos digitales con UTM (de {{total}})",
+          "description": "Agrega parámetros UTM a los enlaces de Instagram y WhatsApp para medir campañas.",
+          "cta": "Configurar UTM"
+        }
+      }
+    },
+    "comparison": {
+      "title": "Evolución de Ventas (Actual × Período Anterior)",
+      "subtitle": "Compara el período seleccionado frente al período anterior equivalente (línea discontinua)",
+      "currentPeriod": "Período actual",
+      "previousPeriod": "Período anterior",
+      "revenue": "Ingresos",
+      "orders": "Pedidos",
+      "day": "Día",
+      "week": "Semana",
+      "month": "Mes",
+      "emptyTitle": "Sin ventas en los períodos comparados",
+      "emptyDescription": "Registra ventas en PDV, Mesa o Menú Online para ver la curva comparativa.",
+      "emptyCta": "Abrir PDV"
+    },
+    "utm": {
+      "title": "Origen y Campañas (UTM)",
+      "subtitle": "{{withUtm}} pedido(s) con UTM de {{total}} pedido(s) digitales ({{pct}}%)",
+      "colSource": "Origen (Source)",
+      "colMedium": "Medio (Medium)",
+      "colCampaign": "Campaña",
+      "colOrders": "Pedidos",
+      "colRevenue": "Ingresos",
+      "colTicket": "Ticket Medio",
+      "emptyTitle": "Ningún pedido con seguimiento UTM en el período",
+      "emptyDescription": "Usa enlaces con utm_source, utm_medium y utm_campaign en Instagram, WhatsApp y anuncios para medir el retorno.",
+      "copySampleCta": "Copiar enlace con UTM de ejemplo",
+      "copiedToast": "¡Enlace con UTM copiado!",
+      "configureStoreCta": "Configurar tienda online"
+    },
+    "productTable": {
+      "title": "Ventas por Producto",
+      "subtitle": "Clasificación de mix (Campeones, Prometedores y Bajo resultado), ingresos y margen",
+      "searchPlaceholder": "Buscar por nombre o SKU...",
+      "exportCsv": "CSV",
+      "exportXlsx": "XLSX",
+      "colProduct": "Producto",
+      "colGroup": "Grupo",
+      "colMenuPrice": "Precio Menú",
+      "colUnits": "Unidades",
+      "colRevenue": "Ingresos",
+      "colShare": "% Ventas",
+      "colMargin": "Margen",
+      "emptyTitle": "Sin ventas de productos en este período",
+      "emptyDescription": "Al completar ventas verás el ranking con clasificación y exportación CSV/XLSX.",
+      "emptyCta": "Abrir PDV"
+    }
   },
   "finance": {
     "dateStart": "Fecha inicio",
