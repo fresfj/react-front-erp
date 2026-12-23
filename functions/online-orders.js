@@ -7,6 +7,11 @@ const {
   dispatchEnterpriseWhatsappEvent,
 } = require('./whatsapp/whatsapp-service');
 const { recordOrderPlacedTelemetry } = require('./storefront-telemetry');
+const {
+  sanitizeAiDiscoveryFlags,
+  buildPublicStoreIndexSummary,
+  buildStoreMenuJsonLd,
+} = require('./online-orders-domain');
 
 // ----------------------------------------------------------------------
 
@@ -674,43 +679,66 @@ exports.getPublicStorefront = onCall(async (request) => {
 
 const LOW_CPU_CALLABLE_OPTS = { maxInstances: 2, memory: '256MiB', concurrency: 1 };
 
-exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
-  const slug = normalizeStoreSlug(request.data?.slug);
+// Vincula o rascunho do agente IA ao pedido criado. Nunca derruba o pedido.
+async function markOrderDraftConfirmed(rawDraftId, { enterpriseId, orderId, code }) {
+  const draftId = String(rawDraftId || '').trim();
+  if (!draftId) return;
+  try {
+    const draftRef = db().doc(`onlineOrderDrafts/${draftId}`);
+    const draftSnap = await draftRef.get();
+    if (!draftSnap.exists) return;
+    const draft = draftSnap.data() || {};
+    if (draft.enterpriseId !== enterpriseId || draft.confirmedOrderId) return;
+    await draftRef.update({
+      status: 'confirmed',
+      confirmedOrderId: orderId,
+      confirmedOrderCode: code,
+      updatedAt: nowIso(),
+    });
+  } catch (draftErr) {
+    console.warn('markOrderDraftConfirmed skipped:', draftErr?.message || draftErr);
+  }
+}
+
+// `options` só é preenchido por código do servidor (ex.: MCP). `data` vem do cliente:
+// `data.orderSource` é ignorado de propósito para a origem não ser forjada.
+async function placeOnlineOrderInternal(data, options = {}) {
+  const slug = normalizeStoreSlug(data?.slug);
   const ctx = await loadStoreContextBySlug(slug);
   if (!ctx.isOpen) {
     throw new HttpsError('failed-precondition', ctx.closedReason || 'store_closed');
   }
 
-  const rawDeliveryType = request.data?.deliveryType;
+  const rawDeliveryType = data?.deliveryType;
   const deliveryType =
     rawDeliveryType === 'delivery'
       ? 'delivery'
       : rawDeliveryType === 'table'
         ? 'table'
         : 'pickup';
-  const paymentMethod = String(request.data?.paymentMethod || 'cash');
+  const paymentMethod = String(data?.paymentMethod || 'cash');
   if (!['cash', 'pix', 'debit_card', 'credit_card'].includes(paymentMethod)) {
     throw new HttpsError('invalid-argument', 'Invalid paymentMethod');
   }
   const paymentChannel =
-    deliveryType !== 'table' && (request.data?.paymentChannel === 'online' || paymentMethod === 'pix')
+    deliveryType !== 'table' && (data?.paymentChannel === 'online' || paymentMethod === 'pix')
       ? 'online'
       : 'on_delivery';
   const paymentStatus =
     paymentChannel === 'online' ? 'awaiting_confirmation' : 'pay_on_delivery';
 
-  const customerName = String(request.data?.customerName || '').trim();
-  const customerPhone = String(request.data?.customerPhone || '').trim();
+  const customerName = String(data?.customerName || '').trim();
+  const customerPhone = String(data?.customerPhone || '').trim();
   if (!customerName || (deliveryType !== 'table' && !customerPhone)) {
     throw new HttpsError('invalid-argument', 'customerName and customerPhone required');
   }
 
-  const rawItems = Array.isArray(request.data?.items) ? request.data.items : [];
+  const rawItems = Array.isArray(data?.items) ? data.items : [];
   if (rawItems.length === 0) {
     throw new HttpsError('invalid-argument', 'items required');
   }
 
-  const rawScheduledFor = String(request.data?.scheduledFor || '').trim();
+  const rawScheduledFor = String(data?.scheduledFor || '').trim();
   let scheduledForIso = null;
   if (rawScheduledFor) {
     const parsedScheduledMs = Date.parse(rawScheduledFor);
@@ -735,8 +763,8 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
   }
 
   const rawAddrFieldsForQuote =
-    request.data?.customerAddressFields && typeof request.data.customerAddressFields === 'object'
-      ? request.data.customerAddressFields
+    data?.customerAddressFields && typeof data.customerAddressFields === 'object'
+      ? data.customerAddressFields
       : null;
 
   if (deliveryType === 'delivery') {
@@ -883,7 +911,7 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
   const code = generateOrderCode();
   const timestamp = nowIso();
   const ref = db().collection(`enterprises/${ctx.enterpriseId}/onlineOrders`).doc();
-  const rawAddrFields = request.data?.customerAddressFields;
+  const rawAddrFields = data?.customerAddressFields;
   const parsedLat = Number(rawAddrFields?.lat);
   const parsedLng = Number(rawAddrFields?.lng);
   const customerAddressFields =
@@ -904,7 +932,7 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
 
   let tableContext = null;
   if (deliveryType === 'table') {
-    const rawTableCode = normalizeStoreSlug(request.data?.tableCode || '');
+    const rawTableCode = normalizeStoreSlug(data?.tableCode || '');
     const tablesSnap = await db()
       .collection(`enterprises/${ctx.enterpriseId}/tables`)
       .where('active', '==', true)
@@ -990,7 +1018,8 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
   }
 
   const isTableQrOrder = deliveryType === 'table';
-  const utm = sanitizeUtm(request.data?.utm);
+  const baseOrderSource = options.orderSource === 'mcp_agent' ? 'mcp_agent' : 'online_catalog';
+  const utm = sanitizeUtm(data?.utm);
   const docData = {
     code,
     status: isTableQrOrder ? 'accepted' : 'pending',
@@ -1001,14 +1030,14 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
     customerPhone: linkedCustomerPhone,
     customerPhoneDigits: String(linkedCustomerPhone).replace(/\D/g, ''),
     customerAddress:
-      request.data?.customerAddress != null ? String(request.data.customerAddress) : null,
+      data?.customerAddress != null ? String(data.customerAddress) : null,
     customerAddressFields,
     deliveryType,
     deliveryFee,
     paymentMethod,
     paymentChannel,
     paymentStatus,
-    orderSource: isTableQrOrder ? 'table_qr' : 'online_catalog',
+    orderSource: isTableQrOrder ? 'table_qr' : baseOrderSource,
     requestedByType: 'customer',
     tableId: tableContext ? tableContext.id : null,
     tableNumber: tableContext ? String(tableContext.number || '') : null,
@@ -1016,7 +1045,7 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
     items: validatedItems,
     subtotal,
     total,
-    notes: request.data?.notes != null ? String(request.data.notes) : null,
+    notes: data?.notes != null ? String(data.notes) : null,
     ...(utm ? { utm } : {}),
     ...(scheduledForIso ? { scheduledFor: scheduledForIso } : {}),
     ...(isTableQrOrder ? { acceptedAt: timestamp, preparingAt: timestamp } : {}),
@@ -1027,6 +1056,11 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
     if (docData[k] === null || docData[k] === undefined) delete docData[k];
   });
   await ref.set(docData);
+  await markOrderDraftConfirmed(data?.draftId, {
+    enterpriseId: ctx.enterpriseId,
+    orderId: ref.id,
+    code,
+  });
 
   // Incremento não-bloqueante da telemetria diária da vitrine (ordersPlaced + products.*.orders)
   try {
@@ -1039,8 +1073,8 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
   const PUBLIC_APP_ORIGIN = 'https://app.ds3i.com.br';
   const storeName = String(ctx.enterprise.tradeName || ctx.enterprise.name || slug);
   const rawOrigin =
-    typeof request.data?.origin === 'string' && /^https?:\/\//i.test(request.data.origin)
-      ? request.data.origin.replace(/\/+$/, '')
+    typeof data?.origin === 'string' && /^https?:\/\//i.test(data.origin)
+      ? data.origin.replace(/\/+$/, '')
       : '';
   const clientOrigin =
     rawOrigin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawOrigin)
@@ -1088,7 +1122,13 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
   ]);
 
   return { orderId: ref.id, code };
-});
+}
+
+exports.placeOnlineOrderInternal = placeOnlineOrderInternal;
+
+exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) =>
+  placeOnlineOrderInternal(request.data)
+);
 
 exports.upsertOnlineStoreConfig = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
   const enterpriseId = String(request.data?.enterpriseId || '').trim();
@@ -1108,7 +1148,8 @@ exports.upsertOnlineStoreConfig = onCall(LOW_CPU_CALLABLE_OPTS, async (request) 
   const entRef = db().doc(`enterprises/${enterpriseId}`);
   const entSnap = await entRef.get();
   if (!entSnap.exists) throw new HttpsError('not-found', 'Enterprise not found');
-  const prevSlug = normalizeStoreSlug(entSnap.data()?.onlineStore?.slug || '');
+  const storedOnlineStore = entSnap.data()?.onlineStore || {};
+  const prevSlug = normalizeStoreSlug(storedOnlineStore.slug || '');
 
   const payload = {
     enabled: onlineStore.enabled === true,
@@ -1156,6 +1197,11 @@ exports.upsertOnlineStoreConfig = onCall(LOW_CPU_CALLABLE_OPTS, async (request) 
     logoFit: onlineStore.logoFit === 'contain' ? 'contain' : 'cover',
     deliveryArea: sanitizeDeliveryArea(onlineStore.deliveryArea),
     loyalty: sanitizeLoyaltyConfig(onlineStore.loyalty),
+    // Cliente que não envia as flags mantém o opt-out já salvo.
+    ...sanitizeAiDiscoveryFlags({
+      aiDiscoveryEnabled: onlineStore.aiDiscoveryEnabled ?? storedOnlineStore.aiDiscoveryEnabled,
+      mcpOrderingEnabled: onlineStore.mcpOrderingEnabled ?? storedOnlineStore.mcpOrderingEnabled,
+    }),
   };
   [
     'pixKey',
@@ -1173,11 +1219,22 @@ exports.upsertOnlineStoreConfig = onCall(LOW_CPU_CALLABLE_OPTS, async (request) 
     }
   });
 
+  const productsSnap = await db().collection(`enterprises/${enterpriseId}/products`).get();
+  const products = productsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const indexDoc = buildPublicStoreIndexSummary({
+    enterpriseId,
+    slug,
+    enterprise: entSnap.data(),
+    onlineStore: payload,
+    products,
+    updatedAt: nowIso(),
+  });
+
   const batch = db().batch();
   if (prevSlug && prevSlug !== slug) {
     batch.delete(db().doc(`publicStoreIndex/${prevSlug}`));
   }
-  batch.set(indexRef, { enterpriseId, updatedAt: nowIso() }, { merge: true });
+  batch.set(indexRef, indexDoc, { merge: false });
   batch.set(
     entRef,
     { onlineStore: payload, updatedAt: nowIso() },
@@ -1985,46 +2042,24 @@ exports.publicStoreShareMeta = onRequest({ cors: true }, async (req, res) => {
         : '';
     const canonicalUrl = targetOrigin ? `${targetOrigin}/p/${slug}` : `https://${req.hostname}/p/${slug}`;
 
-    const jsonLd = {
-      '@context': 'https://schema.org',
-      '@type': 'FoodEstablishment',
-      name: storeName,
+    const jsonLd = buildStoreMenuJsonLd({
+      storeName,
       description,
-      url: canonicalUrl,
-      ...(ogImage ? { image: ogImage } : {}),
-      ...(store.logoUrl ? { logo: store.logoUrl } : {}),
-      ...(store.whatsapp ? { telephone: String(store.whatsapp) } : {}),
-      ...(enterprise.address || enterprise.city
-        ? {
-            address: {
-              '@type': 'PostalAddress',
-              streetAddress: [enterprise.address, enterprise.addressNumber || enterprise.number]
-                .filter(Boolean)
-                .join(', '),
-              addressLocality: enterprise.city || '',
-              addressRegion: enterprise.state || '',
-              postalCode: enterprise.zipCode || '',
-              addressCountry: 'BR',
-            },
-          }
-        : {}),
-      hasOfferCatalog: {
-        '@type': 'OfferCatalog',
-        name: `Cardápio ${storeName}`,
-        itemListElement: products.slice(0, 50).map((p) => ({
-          '@type': 'Offer',
-          priceCurrency: 'BRL',
-          price: Number(p.salePrice || 0).toFixed(2),
-          availability: 'https://schema.org/InStock',
-          itemOffered: {
-            '@type': 'Product',
-            name: String(p.name || ''),
-            ...(p.description ? { description: String(p.description) } : {}),
-            ...(p.imageUrl ? { image: String(p.imageUrl) } : {}),
-          },
-        })),
+      canonicalUrl,
+      ogImage,
+      logoUrl: store.logoUrl,
+      whatsapp: store.whatsapp,
+      address: {
+        street: enterprise.address,
+        number: enterprise.addressNumber || enterprise.number,
+        city: enterprise.city,
+        state: enterprise.state,
+        zipCode: enterprise.zipCode,
       },
-    };
+      openingHours: store.openingHours,
+      products,
+      isOpen: store.enabled === true,
+    });
 
     const title = `${storeName} — Cardápio Online e Delivery`;
     const html = `<!doctype html>
@@ -2036,6 +2071,7 @@ exports.publicStoreShareMeta = onRequest({ cors: true }, async (req, res) => {
   <meta name="description" content="${escapeHtmlAttr(description)}" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />
+  <link rel="alternate" type="text/markdown" href="${escapeHtmlAttr(canonicalUrl)}/llms.txt" title="Cardápio estruturado para IA" />
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="pt_BR" />
   <meta property="og:site_name" content="${escapeHtmlAttr(storeName)}" />
@@ -2055,7 +2091,7 @@ exports.publicStoreShareMeta = onRequest({ cors: true }, async (req, res) => {
   <meta name="twitter:title" content="${escapeHtmlAttr(title)}" />
   <meta name="twitter:description" content="${escapeHtmlAttr(description)}" />
   ${ogImage ? `<meta name="twitter:image" content="${escapeHtmlAttr(ogImage)}" />` : ''}
-  <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
+  <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
   ${
     targetOrigin
       ? `<meta http-equiv="refresh" content="0;url=${escapeHtmlAttr(canonicalUrl)}" />

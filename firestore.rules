@@ -958,6 +958,20 @@ service cloud.firestore {
       allow create, update, delete: if isSignedIn() && request.auth.token.email == 'francisco@ds3i.com.br';
     }
 
+    // === AI Discovery / MCP Server-Only Collections ===
+    match /onlineOrderDrafts/{draftId} {
+      allow read, write: if false;
+    }
+    match /mcpOtpChallenges/{challengeId} {
+      allow read, write: if false;
+    }
+    match /mcpCustomerSessions/{tokenHash} {
+      allow read, write: if false;
+    }
+    match /mcpRateLimits/{key} {
+      allow read, write: if false;
+    }
+
     // === Deny everything else ===
     match /{document=**} {
       allow read, write: if false;

@@ -1,0 +1,229 @@
+// ----------------------------------------------------------------------
+// Shared Online-Order, Index Summary & Schema.org Domain Helpers
+// ----------------------------------------------------------------------
+
+const SCHEMA_DAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
+
+function roundMoney(n) {
+  return Math.round(Number(n || 0) * 100) / 100;
+}
+
+function normalizeSearchText(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sanitizeAiDiscoveryFlags(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    aiDiscoveryEnabled: src.aiDiscoveryEnabled !== false,
+    mcpOrderingEnabled: src.mcpOrderingEnabled !== false,
+  };
+}
+
+function resolveDeliveryFeeFrom(onlineStore, enterprise) {
+  const area = onlineStore?.deliveryArea;
+  if (area && area.mode === 'radius' && Array.isArray(area.radiusTiers)) {
+    const fees = area.radiusTiers
+      .filter((t) => t && t.active !== false)
+      .map((t) => Number(t.fee || 0))
+      .filter((n) => Number.isFinite(n) && n >= 0);
+    if (fees.length > 0) return roundMoney(Math.min(...fees));
+  }
+  if (area && area.mode === 'neighborhood' && Array.isArray(area.neighborhoods)) {
+    const fees = area.neighborhoods
+      .filter((n) => n && n.active !== false)
+      .map((n) => Number(n.fee || 0))
+      .filter((n) => Number.isFinite(n) && n >= 0);
+    if (fees.length > 0) return roundMoney(Math.min(...fees));
+  }
+  return Math.max(0, roundMoney(onlineStore?.defaultDeliveryFee ?? enterprise?.defaultDeliveryFee ?? 0));
+}
+
+function buildPublicStoreIndexSummary({
+  enterpriseId,
+  slug,
+  enterprise = {},
+  onlineStore = {},
+  products = [],
+  updatedAt = new Date().toISOString(),
+}) {
+  const storeName = String(enterprise.tradeName || enterprise.name || slug).trim();
+  const flags = sanitizeAiDiscoveryFlags(onlineStore);
+
+  const visibleProducts = (Array.isArray(products) ? products : []).filter(
+    (p) =>
+      p &&
+      p.active !== false &&
+      p.showOnline === true &&
+      (p.type === 'finished' || p.type !== 'raw' || Number(p.salePrice || 0) > 0)
+  );
+
+  const categories = Array.from(
+    new Set(
+      visibleProducts
+        .map((p) => String(p.category || '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 12);
+
+  const sortedForTop = [...visibleProducts].sort((a, b) => {
+    const featDiff = Number(Boolean(b.featured)) - Number(Boolean(a.featured));
+    if (featDiff !== 0) return featDiff;
+    return String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR');
+  });
+
+  const topProducts = sortedForTop.slice(0, 10).map((p) => ({
+    name: String(p.name || '').trim().slice(0, 100),
+    price: roundMoney(Number(p.salePrice || 0)),
+    ...(p.category ? { category: String(p.category).trim().slice(0, 60) } : {}),
+  }));
+
+  const city = enterprise.city ? String(enterprise.city).trim() : '';
+  const state = enterprise.state ? String(enterprise.state).trim() : '';
+  const neighborhood = enterprise.neighborhood ? String(enterprise.neighborhood).trim() : '';
+  const description = onlineStore.description ? String(onlineStore.description).trim().slice(0, 260) : '';
+  const logoUrl = onlineStore.logoUrl || enterprise.logoUrl || '';
+
+  const summary = {
+    enterpriseId: String(enterpriseId),
+    slug: String(slug),
+    enabled: onlineStore.enabled === true,
+    aiDiscoveryEnabled: flags.aiDiscoveryEnabled,
+    mcpOrderingEnabled: flags.mcpOrderingEnabled,
+    storeName,
+    storeNameNormalized: normalizeSearchText(storeName),
+    categories,
+    topProducts,
+    acceptDelivery: onlineStore.acceptDelivery !== false,
+    acceptPickup: onlineStore.acceptPickup !== false,
+    minOrderAmount: Math.max(0, roundMoney(onlineStore.minOrderAmount || 0)),
+    deliveryFeeFrom: resolveDeliveryFeeFrom(onlineStore, enterprise),
+    updatedAt,
+  };
+
+  if (description) summary.description = description;
+  if (city) {
+    summary.city = city;
+    summary.cityNormalized = normalizeSearchText(city);
+  }
+  if (state) summary.state = state;
+  if (neighborhood) summary.neighborhood = neighborhood;
+  if (logoUrl) summary.logoUrl = String(logoUrl);
+
+  return summary;
+}
+
+function buildStoreMenuJsonLd({
+  storeName,
+  description,
+  canonicalUrl,
+  ogImage,
+  logoUrl,
+  whatsapp,
+  address,
+  openingHours = [],
+  products = [],
+  isOpen = true,
+}) {
+  const openingHoursSpecification = (Array.isArray(openingHours) ? openingHours : [])
+    .filter((h) => h && !h.closed && h.open && h.close)
+    .map((h) => ({
+      '@type': 'OpeningHoursSpecification',
+      dayOfWeek: SCHEMA_DAYS[Number(h.day)] || 'Monday',
+      opens: String(h.open),
+      closes: String(h.close),
+    }));
+
+  const grouped = new Map();
+  (Array.isArray(products) ? products : []).slice(0, 80).forEach((p) => {
+    const sectionName = String(p.category || 'Cardápio').trim() || 'Cardápio';
+    if (!grouped.has(sectionName)) grouped.set(sectionName, []);
+    grouped.get(sectionName).push({
+      '@type': 'MenuItem',
+      name: String(p.name || ''),
+      ...(p.description ? { description: String(p.description) } : {}),
+      ...(p.imageUrl ? { image: String(p.imageUrl) } : {}),
+      offers: {
+        '@type': 'Offer',
+        priceCurrency: 'BRL',
+        price: Number(p.salePrice || 0).toFixed(2),
+        availability: isOpen ? 'https://schema.org/InStock' : 'https://schema.org/PreOrder',
+      },
+    });
+  });
+
+  const sections = Array.from(grouped.entries()).map(([name, hasMenuItem]) => ({
+    '@type': 'MenuSection',
+    name,
+    hasMenuItem,
+  }));
+
+  const categories = Array.from(grouped.keys()).filter((c) => c !== 'Cardápio').slice(0, 6);
+  const hasAddress = Boolean(address?.street || address?.city);
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FoodEstablishment',
+    name: storeName,
+    description,
+    url: canonicalUrl,
+    ...(ogImage ? { image: ogImage } : {}),
+    ...(logoUrl ? { logo: logoUrl } : {}),
+    ...(whatsapp ? { telephone: String(whatsapp) } : {}),
+    ...(categories.length > 0 ? { servesCuisine: categories } : {}),
+    acceptsReservations: false,
+    ...(hasAddress
+      ? {
+          address: {
+            '@type': 'PostalAddress',
+            streetAddress: [address.street, address.number].filter(Boolean).join(', '),
+            addressLocality: address.city || '',
+            addressRegion: address.state || '',
+            postalCode: address.zipCode || '',
+            addressCountry: 'BR',
+          },
+        }
+      : {}),
+    ...(openingHoursSpecification.length > 0 ? { openingHoursSpecification } : {}),
+    hasMenu: {
+      '@type': 'Menu',
+      name: `Cardápio ${storeName}`,
+      hasMenuSection: sections,
+    },
+    potentialAction: {
+      '@type': 'OrderAction',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate: `${canonicalUrl}?utm_source=search_action`,
+        actionPlatform: [
+          'http://schema.org/DesktopWebPlatform',
+          'http://schema.org/MobileWebPlatform',
+        ],
+      },
+    },
+  };
+}
+
+module.exports = {
+  SCHEMA_DAYS,
+  roundMoney,
+  normalizeSearchText,
+  sanitizeAiDiscoveryFlags,
+  resolveDeliveryFeeFrom,
+  buildPublicStoreIndexSummary,
+  buildStoreMenuJsonLd,
+};
