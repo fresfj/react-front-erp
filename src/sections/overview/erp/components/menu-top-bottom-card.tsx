@@ -48,7 +48,7 @@ export function MenuTopBottomCard({ topSelling, leastSelling }: Props) {
         subheader={t('menuAnalytics.topBottom.subheader', {
           defaultValue: 'Ranking dos produtos publicados no Cardápio Digital no período',
         })}
-        action={<ScopeChip scope="online" />}
+        action={<ScopeChip scope="digital_only" />}
       />
 
       <Tabs

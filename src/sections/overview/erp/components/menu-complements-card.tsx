@@ -89,7 +89,7 @@ export function MenuComplementsCard({ summary }: Props) {
         })}
         action={
           <Stack direction="row" spacing={1} alignItems="center">
-            <ScopeChip scope="online" />
+            <ScopeChip scope="digital_only" />
             <Button
               size="small"
               variant="outlined"
@@ -98,9 +98,9 @@ export function MenuComplementsCard({ summary }: Props) {
               startIcon={<Iconify icon="solar:file-text-bold-duotone" width={16} />}
               onClick={() => {
                 if (tab === 'options') {
-                  exportRowsToCsv(`${exportBaseName}-opcoes.csv`, summary.options, optionColumns);
+                  exportRowsToCsv(`${exportBaseName}-opcoes.csv`, optionColumns, summary.options);
                 } else {
-                  exportRowsToCsv(`${exportBaseName}-grupos.csv`, summary.groups, groupColumns);
+                  exportRowsToCsv(`${exportBaseName}-grupos.csv`, groupColumns, summary.groups);
                 }
               }}
             >
@@ -117,15 +117,15 @@ export function MenuComplementsCard({ summary }: Props) {
                   exportRowsToXlsx(
                     `${exportBaseName}-opcoes.xlsx`,
                     'Adicionais',
-                    summary.options,
-                    optionColumns
+                    optionColumns,
+                    summary.options
                   );
                 } else {
                   exportRowsToXlsx(
                     `${exportBaseName}-grupos.xlsx`,
                     'Grupos',
-                    summary.groups,
-                    groupColumns
+                    groupColumns,
+                    summary.groups
                   );
                 }
               }}

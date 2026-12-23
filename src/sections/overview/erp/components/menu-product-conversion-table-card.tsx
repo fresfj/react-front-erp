@@ -175,14 +175,14 @@ export function MenuProductConversionTableCard({
         })}
         action={
           <Stack direction="row" spacing={1} alignItems="center">
-            <ScopeChip scope="online" />
+            <ScopeChip scope="digital_only" />
             <Button
               size="small"
               variant="outlined"
               color="inherit"
               disabled={sorted.length === 0}
               startIcon={<Iconify icon="solar:file-text-bold-duotone" width={16} />}
-              onClick={() => exportRowsToCsv(`${exportBaseName}.csv`, sorted, exportColumns)}
+              onClick={() => exportRowsToCsv(`${exportBaseName}.csv`, exportColumns, sorted)}
             >
               {t('menuAnalytics.table.exportCsv', { defaultValue: 'CSV' })}
             </Button>
@@ -192,7 +192,9 @@ export function MenuProductConversionTableCard({
               color="inherit"
               disabled={sorted.length === 0}
               startIcon={<Iconify icon="solar:document-bold-duotone" width={16} />}
-              onClick={() => exportRowsToXlsx(`${exportBaseName}.xlsx`, 'Cardapio', sorted, exportColumns)}
+              onClick={() =>
+                exportRowsToXlsx(`${exportBaseName}.xlsx`, 'Cardapio', exportColumns, sorted)
+              }
             >
               {t('menuAnalytics.table.exportXlsx', { defaultValue: 'Excel' })}
             </Button>

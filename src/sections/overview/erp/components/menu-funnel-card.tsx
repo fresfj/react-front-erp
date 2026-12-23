@@ -75,7 +75,7 @@ export function MenuFunnelCard({ funnel, onlineStoreSlug }: Props) {
         subheader={t('menuAnalytics.funnel.subheader', {
           defaultValue: 'Jornada do cliente da abertura do link até a confirmação do pedido',
         })}
-        action={<ScopeChip scope="online" />}
+        action={<ScopeChip scope="digital_only" />}
       />
 
       {!funnel.hasTelemetry && funnel.ordersCompleted === 0 ? (

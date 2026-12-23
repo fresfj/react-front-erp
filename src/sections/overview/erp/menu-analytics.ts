@@ -243,7 +243,10 @@ export function computeMenuFunnel(
       guard += 1;
     }
   } else {
-    const allKeys = new Set<string>([...docByDate.keys(), ...ordersByDate.keys()]);
+    const allKeys = new Set<string>([
+      ...Array.from(docByDate.keys()),
+      ...Array.from(ordersByDate.keys()),
+    ]);
     dateKeys.push(...Array.from(allKeys).sort());
   }
 

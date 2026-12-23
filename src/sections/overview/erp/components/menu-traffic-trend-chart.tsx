@@ -80,7 +80,7 @@ export function MenuTrafficTrendChart({ series }: Props) {
         subheader={t('menuAnalytics.trend.subheader', {
           defaultValue: 'Acompanhamento dia a dia do tráfego e fechamento no Cardápio Digital',
         })}
-        action={<ScopeChip scope="online" />}
+        action={<ScopeChip scope="digital_only" />}
       />
 
       <ChartLegends

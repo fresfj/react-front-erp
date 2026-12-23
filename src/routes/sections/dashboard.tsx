@@ -14,6 +14,7 @@ import { AuthGuard, ClaimsGuard, PermissionGuard } from 'src/auth/guard';
 
 const IndexPage = lazy(() => import('src/pages/dashboard'));
 const SalesFinanceDashboardPage = lazy(() => import('src/pages/dashboard/sales-finance'));
+const MenuAnalyticsDashboardPage = lazy(() => import('src/pages/dashboard/menu-analytics'));
 const ProductionDashboardPage = lazy(() => import('src/pages/dashboard/production'));
 
 // ERP Firestore
@@ -82,6 +83,14 @@ export const dashboardRoutes = [
         element: (
           <PermissionGuard permission="dre">
             <SalesFinanceDashboardPage />
+          </PermissionGuard>
+        ),
+      },
+      {
+        path: 'menu-analytics',
+        element: (
+          <PermissionGuard permission={['dre', 'products']}>
+            <MenuAnalyticsDashboardPage />
           </PermissionGuard>
         ),
       },
