@@ -52,6 +52,7 @@ import { selectSmartUpsellProducts } from '../public-upsell-engine';
 import { CheckoutStepPayment } from '../checkout/checkout-step-payment';
 import { CheckoutStepSummary } from '../checkout/checkout-step-summary';
 import { PublicPhoneVerifyDialog } from '../public-phone-verify-dialog';
+import { trackAddToCart, trackCheckoutStart } from '../public-telemetry';
 import { CheckoutStepDelivery } from '../checkout/checkout-step-delivery';
 import { CheckoutStepperFooter } from '../checkout/checkout-stepper-footer';
 import { CheckoutAddressPickerDialog } from '../checkout-address-picker-dialog';
@@ -108,6 +109,13 @@ export function PublicCheckoutView() {
   // Stepper state
   const [activeStep, setActiveStep] = useState<0 | 1 | 2 | 3>(0);
   const [editingCustomerInfo, setEditingCustomerInfo] = useState(false);
+
+  const trackedCheckoutSlugRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!slug || cart.lines.length === 0 || trackedCheckoutSlugRef.current === slug) return;
+    trackedCheckoutSlugRef.current = slug;
+    trackCheckoutStart(slug);
+  }, [cart.lines.length, slug]);
 
   // Auth & modal state
   const [phoneVerifyOpen, setPhoneVerifyOpen] = useState(false);
@@ -536,6 +544,7 @@ export function PublicCheckoutView() {
 
   const handleQuickAddProduct = (product: PublicStorefrontProduct) => {
     cart.addLine(product, 1);
+    trackAddToCart(slug, product.id, 1);
     toast.success(`${product.name} adicionado à sacola!`);
   };
 

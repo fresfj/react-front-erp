@@ -65,6 +65,11 @@ import { PublicCustomerAccountDrawer } from '../public-customer-account-drawer';
 import { StorefrontBestSellersCarousel } from '../storefront-best-sellers-carousel';
 import { PublicStoreSeoHead, buildStoreSharePayload } from '../public-store-seo-head';
 import {
+  trackMenuView,
+  trackAddToCart,
+  trackCheckoutStart,
+} from '../public-telemetry';
+import {
   PublicWaiterActionSheet,
   PublicWaiterTriggerButton,
 } from '../public-waiter-action-sheet';
@@ -112,9 +117,17 @@ export function PublicStorefrontView() {
   const sharePopover = usePopover();
   const categoryMenuPopover = usePopover();
 
+  const trackedMenuSlugRef = useRef<string | null>(null);
+
   useEffect(() => {
     setVerifiedCustomer(getVerifiedPublicCustomer(slug));
   }, [slug]);
+
+  useEffect(() => {
+    if (!slug || !store || trackedMenuSlugRef.current === slug) return;
+    trackedMenuSlugRef.current = slug;
+    trackMenuView(slug);
+  }, [slug, store]);
 
   // Modo Mesa (QR Code exclusivo — sem checkout, envia direto para Em Preparo no Kanban)
   const isTableMode = Boolean(tableCode);
@@ -489,6 +502,7 @@ export function PublicStorefrontView() {
 
       entry.validItems.forEach((item) => {
         cart.addLine(item.product, item.qty, item.notes, item.complements);
+        trackAddToCart(slug, item.product.id, item.qty);
       });
 
       const msg =
@@ -529,6 +543,7 @@ export function PublicStorefrontView() {
         toast.warning('Esta mesa não está recebendo pedidos neste momento.');
         return;
       }
+      trackCheckoutStart(slug);
       setTableOrderDialogOpen(true);
       return;
     }

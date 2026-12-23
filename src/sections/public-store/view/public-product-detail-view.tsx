@@ -42,6 +42,7 @@ import { findProductBySlugOrId } from '../public-product-slug';
 import { StorefrontLazyImage } from '../storefront-lazy-image';
 import { ProductDetailSkeleton } from '../public-store-skeletons';
 import { usePublicStorefront } from '../public-storefront-context';
+import { trackAddToCart, trackProductView } from '../public-telemetry';
 import { ProductComplementsSelector } from '../product-complements-selector';
 import {
   CLOSED_REASON_KEY,
@@ -117,6 +118,15 @@ export function PublicProductDetailView() {
   >({});
 
   const initializedKeyRef = useRef<string | null>(null);
+  const trackedProductViewKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!slug || !product?.id) return;
+    const key = `${slug}:${product.id}`;
+    if (trackedProductViewKeyRef.current === key) return;
+    trackedProductViewKeyRef.current = key;
+    trackProductView(slug, product.id);
+  }, [product?.id, slug]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -287,6 +297,7 @@ export function PublicProductDetailView() {
           ? complementValidationSummary.selectedItems
           : undefined
       );
+      trackAddToCart(slug, product.id, qty);
       toast.success(`${product.name} adicionado à sacola!`);
     }
 

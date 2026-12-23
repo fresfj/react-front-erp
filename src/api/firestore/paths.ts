@@ -26,7 +26,8 @@ export type EnterpriseCollectionName =
   | 'onlineOrders'
   | 'tables'
   | 'tableSessions'
-  | 'bankReconciliations';
+  | 'bankReconciliations'
+  | 'storefrontAnalyticsDaily';
 
 export function enterpriseDoc(enterpriseId: string): DocumentReference {
   return doc(FIRESTORE, ENTERPRISES, enterpriseId);
