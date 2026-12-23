@@ -195,11 +195,20 @@ service cloud.firestore {
     }
 
     match /enterprises/{enterpriseId}/onlineOrders/{id} {
-      allow read: if erpHasPerm(enterpriseId, 'pos') || erpHasPerm(enterpriseId, 'tables');
+      allow read: if erpHasPerm(enterpriseId, 'pos')
+        || erpHasPerm(enterpriseId, 'tables')
+        || erpHasPerm(enterpriseId, 'dre')
+        || erpHasPerm(enterpriseId, 'products');
       allow create: if (erpHasPerm(enterpriseId, 'tables') || erpHasPerm(enterpriseId, 'pos'))
         && erpIsValidWaiterTableOrder(request.resource.data);
       allow update: if erpHasPerm(enterpriseId, 'pos') || erpHasPerm(enterpriseId, 'tables');
       allow delete: if erpHasPerm(enterpriseId, 'pos');
+    }
+
+    match /enterprises/{enterpriseId}/storefrontAnalyticsDaily/{dateId} {
+      // Escrita exclusiva via Admin SDK (Cloud Functions: trackStorefrontEvents / placeOnlineOrder)
+      allow read: if erpHasPerm(enterpriseId, 'dre') || erpHasPerm(enterpriseId, 'products');
+      allow write: if false;
     }
 
     match /enterprises/{enterpriseId}/tables/{id} {

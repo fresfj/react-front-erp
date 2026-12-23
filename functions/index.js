@@ -20,6 +20,7 @@ const {
 initializeApp();
 
 const onlineOrders = require('./online-orders');
+const storefrontTelemetry = require('./storefront-telemetry');
 const whatsappService = require('./whatsapp/whatsapp-service');
 const userSwitch = require('./auth/user-switch');
 const nfceService = require('./fiscal/nfce-service');
@@ -1965,6 +1966,7 @@ localActionHandlers.checkSefazCertStatus = async (request) => {
 const ERP_ACTION_HANDLERS = {
   ...whatsappService.handlers,
   ...userSwitch.handlers,
+  ...storefrontTelemetry.handlers,
   ...localActionHandlers,
 };
 

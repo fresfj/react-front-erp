@@ -6,6 +6,7 @@ const {
   formatOrderItemsText,
   dispatchEnterpriseWhatsappEvent,
 } = require('./whatsapp/whatsapp-service');
+const { recordOrderPlacedTelemetry } = require('./storefront-telemetry');
 
 // ----------------------------------------------------------------------
 
@@ -1026,6 +1027,13 @@ exports.placeOnlineOrder = onCall(LOW_CPU_CALLABLE_OPTS, async (request) => {
     if (docData[k] === null || docData[k] === undefined) delete docData[k];
   });
   await ref.set(docData);
+
+  // Incremento não-bloqueante da telemetria diária da vitrine (ordersPlaced + products.*.orders)
+  try {
+    await recordOrderPlacedTelemetry(db(), ctx.enterpriseId, validatedItems);
+  } catch (telemetryErr) {
+    console.warn('recordOrderPlacedTelemetry skipped:', telemetryErr?.message || telemetryErr);
+  }
 
   // Disparo automático não-bloqueante via WhatsApp (Plano Ultra ativo)
   const PUBLIC_APP_ORIGIN = 'https://app.ds3i.com.br';
