@@ -1,7 +1,7 @@
 # Design Spec — Dashboards ERP (Fatia 1): Visão Geral (`/dashboard`), Vendas & Financeiro (`/dashboard/sales-finance`) e Fundações Analíticas
 
-**Data:** 2026-12-23  
-**Escopo:** Evolução de `/dashboard` e `/dashboard/sales-finance`, padronização do `PeriodFilterBar`, taxonomia de 4 canais derivados, captura de UTM na vitrine/checkout, tabela paginada/exportável de produtos (CSV/XLSX) e primitivas compartilhadas para as próximas fatias.  
+**Data:** 2026-12-23
+**Escopo:** Evolução de `/dashboard` e `/dashboard/sales-finance`, padronização do `PeriodFilterBar`, taxonomia de 4 canais derivados, captura de UTM na vitrine/checkout, tabela paginada/exportável de produtos (CSV/XLSX) e primitivas compartilhadas para as próximas fatias.
 **Metodologia:** Superpowers SDD (Fatia 1 de 3).
 
 ---
