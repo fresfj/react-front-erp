@@ -16,6 +16,23 @@ function roundMoney(n) {
   return Math.round(Number(n || 0) * 100) / 100;
 }
 
+function computeEffectiveProductPrice(product) {
+  const basePrice = Math.max(0, roundMoney(Number(product?.salePrice || 0)));
+  const rawDiscount = Math.max(0, Number(product?.discountValue || 0));
+  if (product?.promoActive !== true || rawDiscount <= 0 || basePrice <= 0) {
+    return { basePrice, effectivePrice: basePrice };
+  }
+  const type = product?.discountType === 'fixed' ? 'fixed' : 'percent';
+  const discountAmount =
+    type === 'percent'
+      ? roundMoney((basePrice * Math.min(100, rawDiscount)) / 100)
+      : roundMoney(Math.min(basePrice, rawDiscount));
+  return {
+    basePrice,
+    effectivePrice: Math.max(0, roundMoney(basePrice - discountAmount)),
+  };
+}
+
 function normalizeSearchText(value) {
   return String(value ?? '')
     .normalize('NFD')
@@ -86,11 +103,14 @@ function buildPublicStoreIndexSummary({
     return String(a.name || '').localeCompare(String(b.name || ''), 'pt-BR');
   });
 
-  const topProducts = sortedForTop.slice(0, 10).map((p) => ({
-    name: String(p.name || '').trim().slice(0, 100),
-    price: roundMoney(Number(p.salePrice || 0)),
-    ...(p.category ? { category: String(p.category).trim().slice(0, 60) } : {}),
-  }));
+  const topProducts = sortedForTop.slice(0, 10).map((p) => {
+    const { effectivePrice } = computeEffectiveProductPrice(p);
+    return {
+      name: String(p.name || '').trim().slice(0, 100),
+      price: effectivePrice,
+      ...(p.category ? { category: String(p.category).trim().slice(0, 60) } : {}),
+    };
+  });
 
   const city = enterprise.city ? String(enterprise.city).trim() : '';
   const state = enterprise.state ? String(enterprise.state).trim() : '';
@@ -152,6 +172,7 @@ function buildStoreMenuJsonLd({
   (Array.isArray(products) ? products : []).slice(0, 80).forEach((p) => {
     const sectionName = String(p.category || 'Cardápio').trim() || 'Cardápio';
     if (!grouped.has(sectionName)) grouped.set(sectionName, []);
+    const { effectivePrice } = computeEffectiveProductPrice(p);
     grouped.get(sectionName).push({
       '@type': 'MenuItem',
       name: String(p.name || ''),
@@ -160,7 +181,7 @@ function buildStoreMenuJsonLd({
       offers: {
         '@type': 'Offer',
         priceCurrency: 'BRL',
-        price: Number(p.salePrice || 0).toFixed(2),
+        price: effectivePrice.toFixed(2),
         availability: isOpen ? 'https://schema.org/InStock' : 'https://schema.org/PreOrder',
       },
     });
@@ -221,6 +242,7 @@ function buildStoreMenuJsonLd({
 module.exports = {
   SCHEMA_DAYS,
   roundMoney,
+  computeEffectiveProductPrice,
   normalizeSearchText,
   sanitizeAiDiscoveryFlags,
   resolveDeliveryFeeFrom,

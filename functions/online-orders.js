@@ -9,6 +9,7 @@ const {
 const { recordOrderPlacedTelemetry } = require('./storefront-telemetry');
 const {
   sanitizeAiDiscoveryFlags,
+  computeEffectiveProductPrice,
   buildPublicStoreIndexSummary,
   buildStoreMenuJsonLd,
 } = require('./online-orders-domain');
@@ -216,23 +217,6 @@ function resolveDeliveryQuoteServer(area, fallbackFee, addrFields) {
     return { deliverable: true, fee: roundMoney(matchedRule.fee) };
   }
   return { deliverable: !area.blockOutsideArea, fee: safeFallback, reason: 'neighborhood_not_served' };
-}
-
-function computeEffectiveProductPrice(product) {
-  const basePrice = Math.max(0, roundMoney(Number(product?.salePrice || 0)));
-  const rawDiscount = Math.max(0, Number(product?.discountValue || 0));
-  if (product?.promoActive !== true || rawDiscount <= 0 || basePrice <= 0) {
-    return { basePrice, effectivePrice: basePrice };
-  }
-  const type = product?.discountType === 'fixed' ? 'fixed' : 'percent';
-  const discountAmount =
-    type === 'percent'
-      ? roundMoney((basePrice * Math.min(100, rawDiscount)) / 100)
-      : roundMoney(Math.min(basePrice, rawDiscount));
-  return {
-    basePrice,
-    effectivePrice: Math.max(0, roundMoney(basePrice - discountAmount)),
-  };
 }
 
 function sanitizeComplementGroup(id, raw) {
@@ -683,6 +667,7 @@ const LOW_CPU_CALLABLE_OPTS = { maxInstances: 2, memory: '256MiB', concurrency: 
 async function markOrderDraftConfirmed(rawDraftId, { enterpriseId, orderId, code }) {
   const draftId = String(rawDraftId || '').trim();
   if (!draftId) return;
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(draftId)) return;
   try {
     const draftRef = db().doc(`onlineOrderDrafts/${draftId}`);
     const draftSnap = await draftRef.get();

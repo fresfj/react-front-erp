@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   normalizeSearchText,
   sanitizeAiDiscoveryFlags,
+  computeEffectiveProductPrice,
   buildPublicStoreIndexSummary,
   buildStoreMenuJsonLd,
 } = require('./online-orders-domain');
@@ -21,6 +22,53 @@ test('sanitizeAiDiscoveryFlags defaults both flags to true (opt-out)', () => {
     sanitizeAiDiscoveryFlags({ aiDiscoveryEnabled: false, mcpOrderingEnabled: false }),
     { aiDiscoveryEnabled: false, mcpOrderingEnabled: false }
   );
+});
+
+test('computeEffectiveProductPrice applies fixed and percent promotions', () => {
+  assert.deepEqual(
+    computeEffectiveProductPrice({
+      salePrice: 22,
+      promoActive: true,
+      discountType: 'percent',
+      discountValue: 10,
+    }),
+    { basePrice: 22, effectivePrice: 19.8 }
+  );
+  assert.deepEqual(
+    computeEffectiveProductPrice({
+      salePrice: 22,
+      promoActive: true,
+      discountType: 'fixed',
+      discountValue: 5,
+    }),
+    { basePrice: 22, effectivePrice: 17 }
+  );
+  assert.deepEqual(computeEffectiveProductPrice({ salePrice: 22, promoActive: false }), {
+    basePrice: 22,
+    effectivePrice: 22,
+  });
+});
+
+test('buildPublicStoreIndexSummary uses effective promotional price in topProducts', () => {
+  const summary = buildPublicStoreIndexSummary({
+    enterpriseId: 'ent-1',
+    slug: 'promo-store',
+    enterprise: { tradeName: 'Loja Promo' },
+    onlineStore: { enabled: true },
+    products: [
+      {
+        name: 'Combo',
+        category: 'Combos',
+        salePrice: 50,
+        promoActive: true,
+        discountType: 'fixed',
+        discountValue: 10,
+        active: true,
+        showOnline: true,
+      },
+    ],
+  });
+  assert.equal(summary.topProducts[0].price, 40);
 });
 
 test('buildPublicStoreIndexSummary extracts categories, topProducts and normalized search fields', () => {
@@ -78,4 +126,25 @@ test('buildStoreMenuJsonLd includes Menu, MenuSection, MenuItem and OrderAction'
   assert.equal(jsonLd.hasMenu.hasMenuSection[0].hasMenuItem[0]['@type'], 'MenuItem');
   assert.equal(jsonLd.potentialAction['@type'], 'OrderAction');
   assert.match(jsonLd.potentialAction.target.urlTemplate, /utm_source=search_action/);
+});
+
+test('buildStoreMenuJsonLd Offer.price reflects promotional effective price', () => {
+  const jsonLd = buildStoreMenuJsonLd({
+    storeName: 'Loja Promo',
+    description: 'Promos',
+    canonicalUrl: 'https://loja.exemplo.com/p/promo',
+    products: [
+      {
+        name: 'Combo',
+        category: 'Combos',
+        salePrice: 50,
+        promoActive: true,
+        discountType: 'percent',
+        discountValue: 20,
+      },
+    ],
+    isOpen: true,
+  });
+  const offer = jsonLd.hasMenu.hasMenuSection[0].hasMenuItem[0].offers;
+  assert.equal(offer.price, '40.00');
 });

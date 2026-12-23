@@ -128,6 +128,16 @@ test('placeOnlineOrderInternal persists orderSource mcp_agent', async () => {
   assert.equal(orderOf(result).orderSource, 'mcp_agent');
 });
 
+test('placeOnlineOrder rejects draftId with invalid characters', async () => {
+  seed();
+  store.set('onlineOrderDrafts/d1', { enterpriseId: 'ent-1', status: 'pending' });
+  const result = await onlineOrders.placeOnlineOrder.run({
+    data: { ...ORDER_DATA, draftId: '../../d1' },
+  });
+  assert.ok(orderOf(result));
+  assert.equal(store.get('onlineOrderDrafts/d1').status, 'pending');
+});
+
 test('placeOnlineOrder confirms the matching draft', async () => {
   seed();
   store.set('onlineOrderDrafts/d1', { enterpriseId: 'ent-1', status: 'pending' });
@@ -184,6 +194,32 @@ test('upsertOnlineStoreConfig keeps a stored opt-out when the client omits the f
   });
   assert.equal(store.get('publicStoreIndex/super-acai').aiDiscoveryEnabled, false);
   assert.equal(store.get('enterprises/ent-1').onlineStore.aiDiscoveryEnabled, false);
+});
+
+test('publicStoreShareMeta JSON-LD uses effective promotional Offer.price', async () => {
+  seed();
+  store.get('enterprises/ent-1/products/p1').promoActive = true;
+  store.get('enterprises/ent-1/products/p1').discountType = 'fixed';
+  store.get('enterprises/ent-1/products/p1').discountValue = 2;
+  let html = '';
+  const res = {
+    set: () => res,
+    status: () => res,
+    type: () => res,
+    setHeader: () => res,
+    getHeader: () => undefined,
+    on: () => res,
+    send: (body) => {
+      html = body;
+      return res;
+    },
+  };
+  await onlineOrders.publicStoreShareMeta(
+    { method: 'GET', headers: {}, path: '/p/super-acai', query: {}, hostname: 'loja.exemplo.com' },
+    res
+  );
+  const jsonLd = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+  assert.equal(jsonLd.hasMenu.hasMenuSection[0].hasMenuItem[0].offers.price, '20.00');
 });
 
 test('publicStoreShareMeta renders Menu JSON-LD and the llms.txt alternate link', async () => {
