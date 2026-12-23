@@ -25,6 +25,15 @@ export type ProductComboItem = {
   qty: number;
 };
 
+export type ProductRecipeItem = {
+  ingredientId: string;
+  ingredientName: string;
+  ingredientSku?: string;
+  ingredientType?: ProductType;
+  unit: string;
+  qtyPerUnit: number;
+};
+
 export type Product = {
   id: string;
   name: string;
@@ -42,6 +51,7 @@ export type Product = {
   servingTemperature?: ProductServingTemp;
   isCombo?: boolean;
   comboItems?: ProductComboItem[];
+  recipeItems?: ProductRecipeItem[];
   servesCount?: number;
   featured?: boolean;
   minStock?: number;
@@ -97,6 +107,30 @@ function mapComboItems(raw: unknown): ProductComboItem[] | undefined {
     .filter((i) => Boolean(i.productId));
 }
 
+function mapRecipeItems(raw: unknown): ProductRecipeItem[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const mapped = raw
+    .map((item) => {
+      const rec = item as Record<string, unknown>;
+      const ingredientId = String(rec.ingredientId ?? '').trim();
+      const qtyPerUnit = Number(rec.qtyPerUnit ?? 0);
+      const ingredientType: ProductType | undefined =
+        rec.ingredientType === 'raw' || rec.ingredientType === 'finished'
+          ? rec.ingredientType
+          : undefined;
+      return {
+        ingredientId,
+        ingredientName: String(rec.ingredientName ?? ''),
+        ingredientSku: optStr(rec.ingredientSku),
+        ingredientType,
+        unit: String(rec.unit ?? 'un'),
+        qtyPerUnit: Number.isFinite(qtyPerUnit) && qtyPerUnit > 0 ? qtyPerUnit : 0,
+      };
+    })
+    .filter((i) => Boolean(i.ingredientId) && i.qtyPerUnit > 0);
+  return mapped.length > 0 ? mapped : undefined;
+}
+
 function mapProduct(id: string, data: Record<string, unknown>): Product {
   const type = data.type === 'raw' ? 'raw' : 'finished';
 
@@ -117,6 +151,7 @@ function mapProduct(id: string, data: Record<string, unknown>): Product {
     servingTemperature: mapServingTemp(data.servingTemperature),
     isCombo: data.isCombo === true,
     comboItems: mapComboItems(data.comboItems),
+    recipeItems: mapRecipeItems(data.recipeItems),
     servesCount: typeof data.servesCount === 'number' ? data.servesCount : undefined,
     featured: data.featured === true,
     minStock: typeof data.minStock === 'number' ? data.minStock : undefined,
@@ -199,6 +234,13 @@ export async function updateProduct(
 
   const clearVariant =
     Object.prototype.hasOwnProperty.call(data, 'variant') && data.variant === undefined;
+  const clearRecipeItems =
+    Object.prototype.hasOwnProperty.call(data, 'recipeItems') &&
+    (!data.recipeItems || data.recipeItems.length === 0);
+
+  if (clearRecipeItems) {
+    delete updates.recipeItems;
+  }
 
   await updateDoc(productRef(enterpriseId, id), {
     ...omitUndefined({
@@ -206,6 +248,7 @@ export async function updateProduct(
       updatedAt: nowIso(),
     }),
     ...(clearVariant ? { variant: deleteField() } : {}),
+    ...(clearRecipeItems ? { recipeItems: deleteField() } : {}),
   });
 }
 
