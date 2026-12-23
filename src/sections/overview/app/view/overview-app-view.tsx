@@ -1,14 +1,9 @@
-import type { Sale } from 'src/api/firestore/sales';
-import type { Batch } from 'src/api/firestore/batches';
-import type { Product } from 'src/api/firestore/products';
-import type { Payable } from 'src/api/firestore/payables';
-import type { Customer } from 'src/api/firestore/customers';
-import type { CashSession } from 'src/api/firestore/cash-sessions';
 import type { OnlineOrder } from 'src/api/firestore/online-orders';
-import type { ProcessingOrder } from 'src/api/firestore/processing-orders';
+import type { DerivedSaleChannel } from 'src/sections/overview/erp/channel-analytics';
+import type { ProductPerformanceGroup } from 'src/sections/overview/erp/product-sales-analytics';
 
 import dayjs from 'dayjs';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useMemo, useState } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -34,40 +29,42 @@ import { fDateTime } from 'src/utils/format-time';
 import { fNumber, fPercent, fCurrency } from 'src/utils/format-number';
 
 import { useTranslate } from 'src/locales';
-import { listSales } from 'src/api/firestore/sales';
 import { varAlpha, stylesMode } from 'src/theme/styles';
-import { listBatches } from 'src/api/firestore/batches';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { listPayables } from 'src/api/firestore/payables';
-import { listProducts } from 'src/api/firestore/products';
 import { SeoIllustration } from 'src/assets/illustrations';
-import { listCustomers } from 'src/api/firestore/customers';
-import { listCashSessions } from 'src/api/firestore/cash-sessions';
-import { listOnlineOrders } from 'src/api/firestore/online-orders';
-import { listProcessingOrders } from 'src/api/firestore/processing-orders';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
-import { EmptyContent } from 'src/components/empty-content';
 import { useDateRangePicker } from 'src/components/custom-date-range-picker';
 import {
   PeriodFilterBar,
   resolvePeriodBounds,
   isIsoInPeriodBounds,
   type DateFilterPreset,
+  DASHBOARD_PERIOD_PRESETS,
 } from 'src/components/period-filter';
 
 import { buildAccrualDre } from 'src/sections/cash/accrual-dre';
+import { ScopeChip } from 'src/sections/overview/erp/components/scope-chip';
 import { ErpKpiCard } from 'src/sections/overview/erp/components/erp-kpi-card';
+import { computeUtmAttribution } from 'src/sections/overview/erp/utm-analytics';
+import { computeSystemHealth } from 'src/sections/overview/erp/health-diagnostics';
+import { useErpDashboardData } from 'src/sections/overview/erp/use-erp-dashboard-data';
+import { SystemHealthCard } from 'src/sections/overview/erp/components/system-health-card';
+import { computeProductSalesPerformance } from 'src/sections/overview/erp/product-sales-analytics';
+import { ActionableEmptyState } from 'src/sections/overview/erp/components/actionable-empty-state';
 import { ErpDashboardSkeleton } from 'src/sections/overview/erp/components/erp-dashboard-skeleton';
 import { BankingBalanceStatistics } from 'src/sections/overview/banking/banking-balance-statistics';
 import {
+  resolveDerivedSaleChannel,
+  computeChannelBreakdown4Way,
+} from 'src/sections/overview/erp/channel-analytics';
+import {
   calcGrowthPercent,
-  computeTopProducts,
   computeInventoryAlerts,
-  computeChannelBreakdown,
-  computeProductionMetrics,
+  computeOnlineOrderFunnel,
+  computeCashFlowObligations,
   resolvePreviousPeriodBounds,
   computeTodayAndMonthForecast,
   computeTopIdentifiedCustomers,
@@ -80,6 +77,19 @@ import { AppCurrentDownload } from '../app-current-download';
 
 // ----------------------------------------------------------------------
 
+const CHANNEL_BADGE_COLOR: Record<DerivedSaleChannel, 'default' | 'warning' | 'info' | 'secondary'> = {
+  pos: 'default',
+  table: 'warning',
+  online_catalog: 'info',
+  order_manager: 'secondary',
+};
+
+const GROUP_COLOR: Record<ProductPerformanceGroup, 'success' | 'info' | 'warning'> = {
+  champion: 'success',
+  promising: 'info',
+  low_result: 'warning',
+};
+
 export function OverviewAppView() {
   const { user } = useAuthContext();
   const theme = useTheme();
@@ -87,63 +97,39 @@ export function OverviewAppView() {
 
   const enterpriseId = user?.enterpriseId as string | undefined;
 
-  const [loading, setLoading] = useState(true);
-  const [preset, setPreset] = useState<DateFilterPreset>('7d');
-  const rangePicker = useDateRangePicker(dayjs().subtract(6, 'day'), dayjs());
+  const [preset, setPreset] = useState<DateFilterPreset>('30d');
+  const rangePicker = useDateRangePicker(dayjs().subtract(29, 'day'), dayjs());
 
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [payables, setPayables] = useState<Payable[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [batches, setBatches] = useState<Batch[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [cashSessions, setCashSessions] = useState<CashSession[]>([]);
-  const [processingOrders, setProcessingOrders] = useState<ProcessingOrder[]>([]);
-  const [onlineOrders, setOnlineOrders] = useState<OnlineOrder[]>([]);
+  const { data, loading, refreshing, lastUpdatedAt, refresh } = useErpDashboardData(enterpriseId);
+  const {
+    sales,
+    payables,
+    receivables,
+    customers,
+    batches,
+    products,
+    cashSessions,
+    onlineOrders,
+  } = data;
 
-  const loadDashboardData = useCallback(async () => {
-    if (!enterpriseId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const [
-        salesRows,
-        payableRows,
-        custRows,
-        batchRows,
-        productRows,
-        cashRows,
-        procRows,
-        onlineRows,
-      ] = await Promise.all([
-        listSales(enterpriseId),
-        listPayables(enterpriseId),
-        listCustomers(enterpriseId),
-        listBatches(enterpriseId),
-        listProducts(enterpriseId),
-        listCashSessions(enterpriseId),
-        listProcessingOrders(enterpriseId),
-        listOnlineOrders(enterpriseId),
-      ]);
-      setSales(salesRows);
-      setPayables(payableRows);
-      setCustomers(custRows);
-      setBatches(batchRows);
-      setProducts(productRows);
-      setCashSessions(cashRows);
-      setProcessingOrders(procRows);
-      setOnlineOrders(onlineRows);
-    } catch (error) {
-      console.error('Dashboard load error:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [enterpriseId]);
+  const channelLabel = (channel: DerivedSaleChannel): string => {
+    const fallbacks: Record<DerivedSaleChannel, string> = {
+      pos: 'PDV / Loja Física',
+      table: 'Mesas / Salão',
+      online_catalog: 'Cardápio Digital',
+      order_manager: 'Gestor / WhatsApp',
+    };
+    return t(`dashboardAnalytics.channels.${channel}`, { defaultValue: fallbacks[channel] });
+  };
 
-  useEffect(() => {
-    loadDashboardData();
-  }, [loadDashboardData]);
+  const groupLabel = (group: ProductPerformanceGroup): string => {
+    const fallbacks: Record<ProductPerformanceGroup, string> = {
+      champion: 'Campeão',
+      promising: 'Promissor',
+      low_result: 'Pouco resultado',
+    };
+    return t(`dashboardAnalytics.groups.${group}`, { defaultValue: fallbacks[group] });
+  };
 
   const bounds = useMemo(
     () => resolvePeriodBounds(preset, rangePicker.startDate, rangePicker.endDate),
@@ -154,6 +140,12 @@ export function OverviewAppView() {
     () => resolvePreviousPeriodBounds(preset, bounds),
     [bounds, preset]
   );
+
+  const onlineOrderById = useMemo(() => {
+    const map = new Map<string, OnlineOrder>();
+    onlineOrders.forEach((o) => map.set(o.id, o));
+    return map;
+  }, [onlineOrders]);
 
   const filteredSales = useMemo(
     () =>
@@ -169,15 +161,27 @@ export function OverviewAppView() {
     [sales, payables, bounds]
   );
 
-  const prevAccrual = useMemo(
-    () => (prevBounds ? buildAccrualDre({ sales, payables, bounds: prevBounds }) : null),
-    [sales, payables, prevBounds]
+  const channels4Way = useMemo(
+    () => computeChannelBreakdown4Way({ sales, onlineOrders, bounds }),
+    [bounds, onlineOrders, sales]
   );
 
-  const channels = useMemo(() => computeChannelBreakdown(sales, bounds), [bounds, sales]);
-  const prevChannels = useMemo(
-    () => (prevBounds ? computeChannelBreakdown(sales, prevBounds) : null),
-    [prevBounds, sales]
+  const prevChannels4Way = useMemo(
+    () =>
+      prevBounds
+        ? computeChannelBreakdown4Way({ sales, onlineOrders, bounds: prevBounds })
+        : null,
+    [onlineOrders, prevBounds, sales]
+  );
+
+  const onlineFunnel = useMemo(
+    () => computeOnlineOrderFunnel(onlineOrders, bounds),
+    [bounds, onlineOrders]
+  );
+
+  const prevOnlineFunnel = useMemo(
+    () => (prevBounds ? computeOnlineOrderFunnel(onlineOrders, prevBounds) : null),
+    [onlineOrders, prevBounds]
   );
 
   const forecast = useMemo(
@@ -185,27 +189,53 @@ export function OverviewAppView() {
     [payables, sales]
   );
 
-  const prod = useMemo(
-    () => computeProductionMetrics({ orders: processingOrders, sales, batches, bounds }),
-    [batches, bounds, processingOrders, sales]
+  const productPerformance = useMemo(
+    () => computeProductSalesPerformance({ sales, products, bounds }),
+    [bounds, products, sales]
   );
 
-  const prevProd = useMemo(
-    () =>
-      prevBounds
-        ? computeProductionMetrics({ orders: processingOrders, sales, batches, bounds: prevBounds })
-        : null,
-    [batches, prevBounds, processingOrders, sales]
-  );
+  const topProducts = useMemo(() => productPerformance.rows.slice(0, 5), [productPerformance.rows]);
 
-  const topProducts = useMemo(() => computeTopProducts(sales, bounds, 5), [bounds, sales]);
   const topCustomers = useMemo(
     () => computeTopIdentifiedCustomers(sales, customers, bounds, 5),
     [bounds, customers, sales]
   );
+
   const alerts = useMemo(
     () => computeInventoryAlerts({ products, batches }),
     [batches, products]
+  );
+
+  const obligations = useMemo(
+    () => computeCashFlowObligations({ payables, receivables, bounds }),
+    [bounds, payables, receivables]
+  );
+
+  const utmSummary = useMemo(
+    () => computeUtmAttribution({ onlineOrders, bounds }),
+    [bounds, onlineOrders]
+  );
+
+  const healthReport = useMemo(
+    () =>
+      computeSystemHealth({
+        cashSessions,
+        onlineOrders,
+        lowStock: alerts.lowStock,
+        expiringBatches: alerts.expiringBatches,
+        payablesOverdue: obligations.payablesOverdue,
+        receivablesOverdue: obligations.receivablesOverdue,
+        utmSummary,
+      }),
+    [
+      alerts.expiringBatches,
+      alerts.lowStock,
+      cashSessions,
+      obligations.payablesOverdue,
+      obligations.receivablesOverdue,
+      onlineOrders,
+      utmSummary,
+    ]
   );
 
   const dailyCategories = useMemo(
@@ -235,19 +265,22 @@ export function OverviewAppView() {
     [accrual.dailySeries]
   );
 
-  const prodDailyCats = useMemo(
-    () => (prod.dailySeries.length ? prod.dailySeries.map((d) => d.date.slice(5)) : ['—']),
-    [prod.dailySeries]
-  );
-
-  const prodDailySeries = useMemo(
+  const ordersDailySeries = useMemo(
     () =>
-      prod.dailySeries.length
-        ? prod.dailySeries.map((d) =>
-            prod.litersProduced > 0 ? d.litersProduced : d.totalOutputQty
+      channels4Way.dailySeries.length
+        ? channels4Way.dailySeries.map(
+            (d) => d.posCount + d.tableCount + d.onlineCatalogCount + d.orderManagerCount
           )
         : [0],
-    [prod.dailySeries, prod.litersProduced]
+    [channels4Way.dailySeries]
+  );
+
+  const ordersDailyCats = useMemo(
+    () =>
+      channels4Way.dailySeries.length
+        ? channels4Way.dailySeries.map((d) => d.date.slice(5))
+        : ['—'],
+    [channels4Way.dailySeries]
   );
 
   const balanceStatisticsChart = useMemo(
@@ -282,12 +315,12 @@ export function OverviewAppView() {
   );
 
   const channelDonutSeries = useMemo(() => {
-    const entries = [
-      { label: 'Loja Física (PDV)', value: channels.posRevenue },
-      { label: 'Pedidos Online', value: channels.onlineRevenue },
-    ].filter((e) => e.value > 0);
+    const entries = channels4Way.ordered
+      .filter((b) => b.revenue > 0)
+      .map((b) => ({ label: channelLabel(b.channel), value: b.revenue }));
     return entries.length ? entries : [{ label: 'Sem vendas no período', value: 1 }];
-  }, [channels.onlineRevenue, channels.posRevenue]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channels4Way.ordered, t]);
 
   const openSession = useMemo(
     () => cashSessions.find((s) => s.status === 'open') || null,
@@ -307,19 +340,17 @@ export function OverviewAppView() {
     [customers]
   );
 
-  const mainProdValue = prod.litersProduced > 0 ? prod.litersProduced : prod.totalOutputQty;
-  const prevProdValue = prevProd
-    ? prevProd.litersProduced > 0
-      ? prevProd.litersProduced
-      : prevProd.totalOutputQty
-    : null;
-
   return (
     <DashboardContent maxWidth="xl">
       <PeriodFilterBar
         preset={preset}
         onPresetChange={setPreset}
         rangePicker={rangePicker}
+        presets={DASHBOARD_PERIOD_PRESETS}
+        maxRangeDays={31}
+        onRefresh={refresh}
+        refreshing={refreshing}
+        lastUpdatedAt={lastUpdatedAt}
         title={t('periodFilter.overviewTitle', {
           defaultValue: 'Filtro de período — Visão Geral Executiva',
         })}
@@ -455,120 +486,199 @@ export function OverviewAppView() {
             </Card>
           </Grid>
 
-          {/* 4 KPIs Principais Simplificados */}
-          <Grid xs={12} sm={6} md={3}>
-            <ErpKpiCard
-              title="Receita no Período"
-              value={fCurrency(accrual.netRevenue)}
-              percent={
-                prevAccrual ? calcGrowthPercent(accrual.netRevenue, prevAccrual.netRevenue) : null
-              }
-              subtitle={`Ticket médio: ${fCurrency(channels.avgTicket)}`}
-              chart={{
-                colors: [theme.palette.primary.light, theme.palette.primary.main],
-                categories: dailyCategories,
-                series: revenueSeries,
-              }}
-            />
+          {/* Semáforo de Saúde do Sistema + O que fazer agora */}
+          <Grid xs={12}>
+            <SystemHealthCard report={healthReport} />
           </Grid>
 
-          <Grid xs={12} sm={6} md={3}>
-            <ErpKpiCard
-              title="Lucro Líquido"
-              value={fCurrency(accrual.netProfit)}
-              percent={
-                prevAccrual ? calcGrowthPercent(accrual.netProfit, prevAccrual.netProfit) : null
-              }
-              subtitle={`Margem líquida: ${accrual.netMarginPercent}%`}
-              chart={{
-                colors: [theme.palette.info.light, theme.palette.info.main],
-                categories: dailyCategories,
-                series: netProfitSeries,
+          {/* 5 KPIs Principais com Escopo Explícito e Variação vs Período Anterior */}
+          <Grid xs={12}>
+            <Box
+              display="grid"
+              gap={3}
+              gridTemplateColumns={{
+                xs: '1fr',
+                sm: 'repeat(2, 1fr)',
+                md: 'repeat(3, 1fr)',
+                xl: 'repeat(5, 1fr)',
               }}
-            />
+            >
+              <ErpKpiCard
+                title="Faturamento Total"
+                scope="all_channels"
+                value={fCurrency(channels4Way.totalRevenue)}
+                percent={
+                  prevChannels4Way
+                    ? calcGrowthPercent(channels4Way.totalRevenue, prevChannels4Way.totalRevenue)
+                    : null
+                }
+                subtitle={`PDV ${fPercent(channels4Way.byChannel.pos.revenueSharePercent)} • Digital ${fPercent(channels4Way.byChannel.online_catalog.revenueSharePercent)}`}
+                chart={{
+                  colors: [theme.palette.primary.light, theme.palette.primary.main],
+                  categories: dailyCategories,
+                  series: revenueSeries,
+                }}
+              />
+
+              <ErpKpiCard
+                title="Pedidos"
+                scope="all_channels"
+                value={fNumber(channels4Way.totalOrders)}
+                percent={
+                  prevChannels4Way
+                    ? calcGrowthPercent(channels4Way.totalOrders, prevChannels4Way.totalOrders)
+                    : null
+                }
+                subtitle={`PDV ${channels4Way.byChannel.pos.ordersCount} • Mesa ${channels4Way.byChannel.table.ordersCount} • Digital ${channels4Way.byChannel.online_catalog.ordersCount}`}
+                chartType="bar"
+                chart={{
+                  colors: [theme.palette.info.light, theme.palette.info.main],
+                  categories: ordersDailyCats,
+                  series: ordersDailySeries,
+                }}
+              />
+
+              <ErpKpiCard
+                title="Ticket Médio"
+                scope="all_channels"
+                value={fCurrency(channels4Way.avgTicket)}
+                percent={
+                  prevChannels4Way
+                    ? calcGrowthPercent(channels4Way.avgTicket, prevChannels4Way.avgTicket)
+                    : null
+                }
+                subtitle={`Margem bruta: ${channels4Way.totalMarginPercent !== null ? fPercent(channels4Way.totalMarginPercent) : '—'}`}
+                chart={{
+                  colors: [theme.palette.success.light, theme.palette.success.main],
+                  categories: dailyCategories,
+                  series: netProfitSeries,
+                }}
+              />
+
+              <ErpKpiCard
+                title="Itens Vendidos"
+                scope="all_channels"
+                value={fNumber(channels4Way.totalItems)}
+                percent={
+                  prevChannels4Way
+                    ? calcGrowthPercent(channels4Way.totalItems, prevChannels4Way.totalItems)
+                    : null
+                }
+                subtitle={`${productPerformance.byGroup.champion.count} campeões no mix`}
+                chartType="bar"
+                chart={{
+                  colors: [theme.palette.warning.light, theme.palette.warning.main],
+                  categories: ordersDailyCats,
+                  series: ordersDailySeries,
+                }}
+              />
+
+              <ErpKpiCard
+                title="Aceite Online"
+                scope="digital_only"
+                value={fPercent(onlineFunnel.conversionRate)}
+                percent={
+                  prevOnlineFunnel
+                    ? calcGrowthPercent(
+                        onlineFunnel.conversionRate,
+                        prevOnlineFunnel.conversionRate
+                      )
+                    : null
+                }
+                subtitle={`${onlineFunnel.total} pedido(s) digitais • ${onlineFunnel.delivered} entregues`}
+                chart={{
+                  colors: [theme.palette.secondary.light, theme.palette.secondary.main],
+                  categories: ordersDailyCats,
+                  series: ordersDailySeries,
+                }}
+              />
+            </Box>
           </Grid>
 
-          <Grid xs={12} sm={6} md={3}>
-            <ErpKpiCard
-              title={prod.litersProduced > 0 ? 'Litros Processados' : 'Volume Produzido'}
-              value={`${fNumber(mainProdValue)} ${prod.primaryOutputUnit}`}
-              percent={
-                prevProdValue !== null ? calcGrowthPercent(mainProdValue, prevProdValue) : null
-              }
-              subtitle={`Vendido: ${fNumber(prod.litersSoldInPeriod)} L • ${prod.ordersCount} ordens`}
-              chartType="bar"
-              chart={{
-                colors: [theme.palette.success.light, theme.palette.success.main],
-                categories: prodDailyCats,
-                series: prodDailySeries,
-              }}
-            />
-          </Grid>
-
-          <Grid xs={12} sm={6} md={3}>
-            <ErpKpiCard
-              title="Pedidos (Loja + Online)"
-              value={fNumber(channels.totalCount)}
-              percent={
-                prevChannels ? calcGrowthPercent(channels.totalCount, prevChannels.totalCount) : null
-              }
-              subtitle={`PDV: ${channels.posCount} • Online: ${channels.onlineCount}`}
-              chartType="bar"
-              chart={{
-                colors: [theme.palette.warning.light, theme.palette.warning.main],
-                categories: dailyCategories,
-                series: revenueSeries,
-              }}
-            />
-          </Grid>
-
-          {/* Gráfico Principal Financeiro + Canais de Venda */}
+          {/* Gráfico Principal Financeiro + Canais de Venda (4 Canais) */}
           <Grid xs={12} lg={8}>
             <BankingBalanceStatistics
               title="Fluxo Financeiro (Receita × Despesas × Lucro)"
-              subheader="Evolução diária no período selecionado"
+              subheader="Competência financeira — evolução diária no período selecionado"
               chart={balanceStatisticsChart}
               sx={{ height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
             />
           </Grid>
 
           <Grid xs={12} lg={4}>
-            <AppCurrentDownload
-              title="Canais de Venda"
-              subheader={`PDV ${fPercent(channels.posSharePercent)} • Online ${fPercent(channels.onlineSharePercent)}`}
-              chart={{ series: channelDonutSeries }}
-              sx={{ height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
-            />
+            <Card sx={{ height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              <AppCurrentDownload
+                title="Canais de Venda (4 Canais)"
+                subheader="Todas as plataformas — participação no faturamento"
+                chart={{ series: channelDonutSeries }}
+                sx={{ boxShadow: 'none', bgcolor: 'transparent' }}
+              />
+              <Divider sx={{ borderStyle: 'dashed' }} />
+              <Stack spacing={1} sx={{ p: 2.5 }}>
+                {channels4Way.ordered.map((bucket) => (
+                  <Stack
+                    key={bucket.channel}
+                    direction="row"
+                    alignItems="center"
+                    justifyContent="space-between"
+                  >
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                      <Label variant="soft" color={CHANNEL_BADGE_COLOR[bucket.channel]}>
+                        {channelLabel(bucket.channel)}
+                      </Label>
+                      <Typography variant="caption" color="text.secondary" noWrap>
+                        {bucket.ordersCount} ped.
+                      </Typography>
+                    </Stack>
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <Typography variant="subtitle2">{fCurrency(bucket.revenue)}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        ({fPercent(bucket.revenueSharePercent)})
+                      </Typography>
+                    </Stack>
+                  </Stack>
+                ))}
+              </Stack>
+            </Card>
           </Grid>
 
-          {/* Top 5 Produtos + Top 5 Clientes Identificados */}
+          {/* Top 5 Produtos (com Grupo ABC) + Top 5 Clientes Identificados */}
           <Grid xs={12} lg={6}>
             <Card sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
               <CardHeader
-                title="Top 5 Produtos Mais Vendidos"
-                subheader="Por receita e quantidade no período"
+                title={
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <span>Top 5 Produtos Mais Vendidos</span>
+                    <ScopeChip scope="all_channels" />
+                  </Stack>
+                }
+                subheader="Por faturamento, classificação de mix e margem no período"
                 action={
                   <Button
                     component={RouterLink}
-                    href={paths.dashboard.general.salesFinance}
+                    href={`${paths.dashboard.general.salesFinance}#products-sales`}
                     size="small"
                     endIcon={<Iconify icon="eva:arrow-ios-forward-fill" width={16} />}
                   >
-                    Raio-X completo
+                    Ver tabela completa
                   </Button>
                 }
                 sx={{ mb: 1.5 }}
               />
               {topProducts.length === 0 ? (
-                <Box sx={{ py: 4 }}>
-                  <EmptyContent title="Sem vendas de produtos no período" />
-                </Box>
+                <ActionableEmptyState
+                  title="Sem vendas de produtos no período"
+                  description="Registre vendas no PDV, Mesa ou Cardápio Digital para acompanhar os campeões do mix."
+                  actionLabel="Abrir PDV"
+                  actionHref={paths.dashboard.pos.checkout}
+                />
               ) : (
                 <Scrollbar>
-                  <Table sx={{ minWidth: 440 }}>
+                  <Table sx={{ minWidth: 480 }}>
                     <TableHead>
                       <TableRow>
                         <TableCell>Produto</TableCell>
+                        <TableCell>Grupo</TableCell>
                         <TableCell align="right">Qtd.</TableCell>
                         <TableCell align="right">Receita</TableCell>
                         <TableCell align="right">Margem</TableCell>
@@ -584,6 +694,11 @@ export function OverviewAppView() {
                               primaryTypographyProps={{ variant: 'subtitle2' }}
                               secondaryTypographyProps={{ variant: 'caption' }}
                             />
+                          </TableCell>
+                          <TableCell>
+                            <Label variant="soft" color={GROUP_COLOR[item.group]}>
+                              {groupLabel(item.group)}
+                            </Label>
                           </TableCell>
                           <TableCell align="right">
                             {fNumber(item.qtySold)} {item.unit}
@@ -609,8 +724,13 @@ export function OverviewAppView() {
           <Grid xs={12} lg={6}>
             <Card sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
               <CardHeader
-                title="Top 5 Clientes Identificados"
-                subheader="Maiores compradores no período"
+                title={
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <span>Top 5 Clientes Identificados</span>
+                    <ScopeChip scope="all_channels" />
+                  </Stack>
+                }
+                subheader="Maiores compradores no período (exclui balcão anônimo)"
                 action={
                   <Button
                     component={RouterLink}
@@ -624,9 +744,12 @@ export function OverviewAppView() {
                 sx={{ mb: 1.5 }}
               />
               {topCustomers.length === 0 ? (
-                <Box sx={{ py: 4 }}>
-                  <EmptyContent title="Nenhum cliente identificado no período" />
-                </Box>
+                <ActionableEmptyState
+                  title="Nenhum cliente identificado no período"
+                  description="Vincule clientes no PDV ou receba pedidos pelo Cardápio Digital para acompanhar recorrência."
+                  actionLabel="Ver clientes"
+                  actionHref={paths.dashboard.customers.list}
+                />
               ) : (
                 <Scrollbar>
                   <Table sx={{ minWidth: 420 }}>
@@ -674,12 +797,17 @@ export function OverviewAppView() {
             </Card>
           </Grid>
 
-          {/* Vendas Recentes + Alertas Operacionais */}
+          {/* Vendas Recentes (com badges dos 4 canais) + Alertas Operacionais */}
           <Grid xs={12} lg={8}>
             <Card sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
               <CardHeader
-                title="Vendas Recentes"
-                subheader="Últimas movimentações (PDV e Catálogo Online)"
+                title={
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <span>Vendas Recentes</span>
+                    <ScopeChip scope="all_channels" />
+                  </Stack>
+                }
+                subheader="Últimas movimentações em PDV, Mesas, Cardápio Digital e Gestor"
                 action={
                   <Button
                     component={RouterLink}
@@ -693,12 +821,15 @@ export function OverviewAppView() {
                 sx={{ mb: 1.5 }}
               />
               {filteredSales.length === 0 ? (
-                <Box sx={{ py: 4 }}>
-                  <EmptyContent title="Nenhuma venda registrada neste período" />
-                </Box>
+                <ActionableEmptyState
+                  title="Nenhuma venda registrada neste período"
+                  description="Abra o caixa e lance uma venda no PDV ou receba pedidos online para acompanhar aqui."
+                  actionLabel="Abrir PDV"
+                  actionHref={paths.dashboard.pos.checkout}
+                />
               ) : (
                 <Scrollbar>
-                  <Table sx={{ minWidth: 620 }}>
+                  <Table sx={{ minWidth: 640 }}>
                     <TableHead>
                       <TableRow>
                         <TableCell>Código</TableCell>
@@ -710,36 +841,38 @@ export function OverviewAppView() {
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {filteredSales.slice(0, 6).map((sale) => (
-                        <TableRow
-                          key={sale.id}
-                          hover
-                          component={RouterLink}
-                          href={paths.dashboard.pos.saleDetails(sale.id)}
-                          sx={{ textDecoration: 'none', color: 'inherit' }}
-                        >
-                          <TableCell sx={{ fontWeight: 600 }}>{sale.code}</TableCell>
-                          <TableCell>
-                            <Label
-                              variant="soft"
-                              color={sale.channel === 'online' ? 'info' : 'default'}
-                            >
-                              {sale.channel === 'online' ? 'Online' : 'PDV'}
-                            </Label>
-                          </TableCell>
-                          <TableCell>{sale.customerName || 'Consumidor Final'}</TableCell>
-                          <TableCell>{sale.createdAt ? fDateTime(sale.createdAt) : '—'}</TableCell>
-                          <TableCell align="right">{fCurrency(sale.total)}</TableCell>
-                          <TableCell align="right">
-                            <Label
-                              variant="soft"
-                              color={sale.status === 'completed' ? 'success' : 'error'}
-                            >
-                              {sale.status === 'completed' ? 'Concluída' : 'Cancelada'}
-                            </Label>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {filteredSales.slice(0, 6).map((sale) => {
+                        const derived = resolveDerivedSaleChannel(sale, onlineOrderById);
+                        return (
+                          <TableRow
+                            key={sale.id}
+                            hover
+                            component={RouterLink}
+                            href={paths.dashboard.pos.saleDetails(sale.id)}
+                            sx={{ textDecoration: 'none', color: 'inherit' }}
+                          >
+                            <TableCell sx={{ fontWeight: 600 }}>{sale.code}</TableCell>
+                            <TableCell>
+                              <Label variant="soft" color={CHANNEL_BADGE_COLOR[derived]}>
+                                {channelLabel(derived)}
+                              </Label>
+                            </TableCell>
+                            <TableCell>{sale.customerName || 'Consumidor Final'}</TableCell>
+                            <TableCell>
+                              {sale.createdAt ? fDateTime(sale.createdAt) : '—'}
+                            </TableCell>
+                            <TableCell align="right">{fCurrency(sale.total)}</TableCell>
+                            <TableCell align="right">
+                              <Label
+                                variant="soft"
+                                color={sale.status === 'completed' ? 'success' : 'error'}
+                              >
+                                {sale.status === 'completed' ? 'Concluída' : 'Cancelada'}
+                              </Label>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                 </Scrollbar>
@@ -750,8 +883,8 @@ export function OverviewAppView() {
           <Grid xs={12} lg={4}>
             <Card sx={{ height: 1 }}>
               <CardHeader
-                title="Alertas Operacionais"
-                subheader="Estoque, validade e fiado"
+                title="Resumo Operacional"
+                subheader="Estoque, validade, fila online e fiado"
               />
               <Stack spacing={2} sx={{ p: 3 }}>
                 <Stack
