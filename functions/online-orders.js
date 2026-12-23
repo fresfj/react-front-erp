@@ -661,6 +661,8 @@ async function loadStorefrontForSlugInternal(slug) {
   return { enterpriseId: ctx.enterpriseId, slug: ctx.slug, onlineStore: store, storefront };
 }
 
+exports.normalizeStoreSlug = normalizeStoreSlug;
+exports.resolveDeliveryQuoteServer = resolveDeliveryQuoteServer;
 exports.loadStorefrontForSlugInternal = loadStorefrontForSlugInternal;
 
 exports.getPublicStorefront = onCall(async (request) => {
@@ -902,7 +904,8 @@ async function placeOnlineOrderInternal(data, options = {}) {
   const { subtotal, total } = buildOnlineOrderTotals(validatedItems, deliveryFee);
   const code = generateOrderCode();
   const timestamp = nowIso();
-  const ref = db().collection(`enterprises/${ctx.enterpriseId}/onlineOrders`).doc();
+  const ordersCollection = db().collection(`enterprises/${ctx.enterpriseId}/onlineOrders`);
+  const ref = options.orderId ? ordersCollection.doc(options.orderId) : ordersCollection.doc();
   const rawAddrFields = data?.customerAddressFields;
   const parsedLat = Number(rawAddrFields?.lat);
   const parsedLng = Number(rawAddrFields?.lng);
@@ -1047,7 +1050,12 @@ async function placeOnlineOrderInternal(data, options = {}) {
   Object.keys(docData).forEach((k) => {
     if (docData[k] === null || docData[k] === undefined) delete docData[k];
   });
-  await ref.set(docData);
+  if (options.orderId) {
+    // Id reservado: `create` falha se o pedido já existir, impedindo duplicidade em retentativas.
+    await ref.create(docData);
+  } else {
+    await ref.set(docData);
+  }
   await markOrderDraftConfirmed(data?.draftId, {
     enterpriseId: ctx.enterpriseId,
     orderId: ref.id,
