@@ -37,13 +37,13 @@ import {
 } from 'src/sections/inventory/product/complement-rules';
 
 import { usePublicCart } from '../public-cart-context';
-import { PublicStoreSeoHead } from '../public-store-seo-head';
-import { findProductBySlugOrId } from '../public-product-slug';
 import { StorefrontLazyImage } from '../storefront-lazy-image';
+import { PublicProductSeoHead } from '../public-store-seo-head';
 import { ProductDetailSkeleton } from '../public-store-skeletons';
 import { usePublicStorefront } from '../public-storefront-context';
 import { trackAddToCart, trackProductView } from '../public-telemetry';
 import { ProductComplementsSelector } from '../product-complements-selector';
+import { buildProductSlug, findProductBySlugOrId } from '../public-product-slug';
 import {
   CLOSED_REASON_KEY,
   getStoreOpenStatus,
@@ -80,6 +80,12 @@ export function PublicProductDetailView() {
   const product = useMemo(
     () => findProductBySlugOrId(store?.products || [], productSlug),
     [store?.products, productSlug]
+  );
+
+  // Slug canônico: a URL também aceita o ID do produto, mas o SEO deve apontar para um só endereço
+  const canonicalProductSlug = useMemo(
+    () => (product ? buildProductSlug(product, store?.products) : productSlug),
+    [product, productSlug, store?.products]
   );
 
   const productGroups = useMemo<PublicStorefrontComplementGroup[]>(() => {
@@ -357,14 +363,11 @@ export function PublicProductDetailView() {
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', pb: 14 }}>
       {store && (
-        <PublicStoreSeoHead
+        <PublicProductSeoHead
+          store={store}
+          product={product}
           slug={slug}
-          store={{
-            ...store,
-            storeName: `${product.name} - ${store.storeName}`,
-            description: product.description || store.description,
-            bannerUrl: product.imageUrl || store.bannerUrl,
-          }}
+          productSlug={canonicalProductSlug}
         />
       )}
 
@@ -707,6 +710,8 @@ export function PublicProductDetailView() {
               color="primary"
               disabled={isBlockedClosed || !complementValidationSummary.valid}
               onClick={handleAddToCart}
+              data-ai-action="add-to-cart"
+              data-product-id={product.id}
               sx={{
                 flex: 1,
                 height: 52,

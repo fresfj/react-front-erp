@@ -88,6 +88,8 @@ export const StorefrontProductCard = memo(({
     >
       <ButtonBase
         onClick={() => onSelect(product)}
+        data-ai-action="open-product"
+        data-product-id={product.id}
         sx={{
           width: '100%',
           p: 1.5,

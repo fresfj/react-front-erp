@@ -54,6 +54,7 @@ import { PaymentMethodIcon, PaymentBrandLogos } from 'src/components/payment-met
 import { readStoredUtm } from '../public-utm';
 import { usePublicCart } from '../public-cart-context';
 import { buildProductSlug } from '../public-product-slug';
+import { useStorefrontWebMcp } from '../use-storefront-webmcp';
 import { StorefrontSkeleton } from '../public-store-skeletons';
 import { PublicStoreSearchBar } from '../public-store-search-bar';
 import { StorefrontProductCard } from '../storefront-product-card';
@@ -549,6 +550,39 @@ export function PublicStorefrontView() {
     }
     navigate(paths.publicStore.checkout(slug), { state: { store } });
   };
+
+  // Tools locais para agentes de navegador (WebMCP); no-op quando o navegador não oferece suporte
+  useStorefrontWebMcp({
+    store,
+    slug,
+    tableCode,
+    onAddProduct: (product, qty, notes) => {
+      if (isTableBlocked) {
+        return { ok: false, message: 'Esta mesa não está recebendo pedidos neste momento.' };
+      }
+      if (!store?.isOpen) {
+        return { ok: false, message: 'A loja está fechada no momento.' };
+      }
+      cart.addLine(product, qty, notes);
+      trackAddToCart(slug, product.id, qty);
+      const message = `${qty}x ${product.name} adicionado à sacola.`;
+      toast.success(message);
+      return { ok: true, message };
+    },
+    onOpenCheckout: () => {
+      if (cart.itemCount === 0) {
+        return { ok: false, message: 'A sacola está vazia. Adicione itens antes de finalizar.' };
+      }
+      if (isTableBlocked) {
+        return { ok: false, message: 'Esta mesa não está recebendo pedidos neste momento.' };
+      }
+      handleGoToCheckout();
+      return {
+        ok: true,
+        message: 'Finalização aberta. O cliente deve revisar e confirmar o pedido na tela.',
+      };
+    },
+  });
 
   const handleConfirmTableOrder = async (data: {
     firstName: string;
@@ -1522,6 +1556,7 @@ export function PublicStorefrontView() {
             />
             <BottomNavigationAction
               value="cart"
+              data-ai-action="open-checkout"
               label={
                 cart.itemCount > 0
                   ? isTableMode

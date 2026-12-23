@@ -14,6 +14,11 @@ import { Iconify } from 'src/components/iconify';
 
 // ----------------------------------------------------------------------
 
+const SEARCH_INPUT_PROPS = {
+  'aria-label': 'Buscar no cardápio',
+  'data-ai-action': 'search-menu',
+};
+
 type PublicStoreSearchBarProps = {
   isMobile: boolean;
   searchQuery: string;
@@ -102,6 +107,7 @@ export function PublicStoreSearchBar({
           placeholder="Buscar no cardápio..."
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
+          inputProps={SEARCH_INPUT_PROPS}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -156,6 +162,7 @@ export function PublicStoreSearchBar({
                   handleCloseMobileSearch();
                 }
               }}
+              inputProps={SEARCH_INPUT_PROPS}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
@@ -202,6 +209,7 @@ export function PublicStoreSearchBar({
 
               <IconButton
                 aria-label="Buscar no cardápio"
+                data-ai-action="open-search"
                 onClick={() => setSearchExpanded(true)}
                 sx={{
                   width: 44,
