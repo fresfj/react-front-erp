@@ -1,0 +1,38 @@
+User-agent: *
+Allow: /p/
+Allow: /s/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /sitemap.xml
+Disallow: /dashboard/
+Disallow: /auth/
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /dashboard/
+Disallow: /auth/
+
+User-agent: GPTBot
+Allow: /
+Disallow: /dashboard/
+Disallow: /auth/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /dashboard/
+Disallow: /auth/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /dashboard/
+Disallow: /auth/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /dashboard/
+Disallow: /auth/
+
+User-agent: Applebot
+Allow: /
+Disallow: /dashboard/
+Disallow: /auth/

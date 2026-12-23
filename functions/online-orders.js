@@ -527,8 +527,7 @@ function isCategoryAvailableNow(cat, now, timeZone = 'America/Sao_Paulo') {
   return true;
 }
 
-exports.getPublicStorefront = onCall(async (request) => {
-  const slug = normalizeStoreSlug(request.data?.slug);
+async function loadStorefrontForSlugInternal(slug) {
   const ctx = await loadStoreContextBySlug(slug);
   const [productsSnap, complementGroups, categoriesSnap] = await Promise.all([
     db().collection(`enterprises/${ctx.enterpriseId}/products`).get(),
@@ -604,7 +603,7 @@ exports.getPublicStorefront = onCall(async (request) => {
     });
 
   const store = ctx.onlineStore || {};
-  return {
+  const storefront = {
     storeName: String(ctx.enterprise.tradeName || ctx.enterprise.name || ''),
     description: store.description != null ? String(store.description) : undefined,
     logoUrl: store.logoUrl != null ? String(store.logoUrl) : (ctx.enterprise.logoUrl || undefined),
@@ -659,6 +658,14 @@ exports.getPublicStorefront = onCall(async (request) => {
     categoryOrder,
     complementGroups,
   };
+  return { enterpriseId: ctx.enterpriseId, slug: ctx.slug, onlineStore: store, storefront };
+}
+
+exports.loadStorefrontForSlugInternal = loadStorefrontForSlugInternal;
+
+exports.getPublicStorefront = onCall(async (request) => {
+  const slug = normalizeStoreSlug(request.data?.slug);
+  return (await loadStorefrontForSlugInternal(slug)).storefront;
 });
 
 const LOW_CPU_CALLABLE_OPTS = { maxInstances: 2, memory: '256MiB', concurrency: 1 };
