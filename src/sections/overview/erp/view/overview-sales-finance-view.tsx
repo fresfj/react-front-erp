@@ -1,12 +1,6 @@
-import type { Sale } from 'src/api/firestore/sales';
-import type { Product } from 'src/api/firestore/products';
-import type { Payable } from 'src/api/firestore/payables';
-import type { Customer } from 'src/api/firestore/customers';
-import type { Receivable } from 'src/api/firestore/receivables';
-import type { OnlineOrder } from 'src/api/firestore/online-orders';
 
 import dayjs from 'dayjs';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -32,19 +26,12 @@ import { RouterLink } from 'src/routes/components';
 import { fNumber, fPercent, fCurrency } from 'src/utils/format-number';
 
 import { useTranslate } from 'src/locales';
-import { listSales } from 'src/api/firestore/sales';
 import { varAlpha, stylesMode } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
-import { listProducts } from 'src/api/firestore/products';
-import { listPayables } from 'src/api/firestore/payables';
-import { listCustomers } from 'src/api/firestore/customers';
-import { listReceivables } from 'src/api/firestore/receivables';
-import { listOnlineOrders } from 'src/api/firestore/online-orders';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
-import { EmptyContent } from 'src/components/empty-content';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { useDateRangePicker } from 'src/components/custom-date-range-picker';
 import { Chart, useChart, ChartSelect, ChartLegends } from 'src/components/chart';
@@ -53,6 +40,7 @@ import {
   resolvePeriodBounds,
   isIsoInPeriodBounds,
   type DateFilterPreset,
+  DASHBOARD_PERIOD_PRESETS,
 } from 'src/components/period-filter';
 
 import { computeCmvDrift } from 'src/sections/overview/erp/cmv-drift';
@@ -64,14 +52,21 @@ import { BankingBalanceStatistics } from 'src/sections/overview/banking/banking-
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { ScopeChip } from '../components/scope-chip';
 import { ErpKpiCard } from '../components/erp-kpi-card';
+import { computeUtmAttribution } from '../utm-analytics';
+import { useErpDashboardData } from '../use-erp-dashboard-data';
+import { computeChannelBreakdown4Way } from '../channel-analytics';
+import { UtmAttributionCard } from '../components/utm-attribution-card';
 import { ErpNfceOverviewCard } from '../components/erp-nfce-overview-card';
+import { computeProductSalesPerformance } from '../product-sales-analytics';
+import { ActionableEmptyState } from '../components/actionable-empty-state';
 import { ErpDashboardSkeleton } from '../components/erp-dashboard-skeleton';
+import { PeriodComparisonChart } from '../components/period-comparison-chart';
+import { ProductSalesTableCard } from '../components/product-sales-table-card';
 import {
   calcGrowthPercent,
-  computeTopProducts,
   computeFiscalSummary,
-  computeChannelBreakdown,
   computeOnlineOrderFunnel,
   computeCashFlowObligations,
   resolvePreviousPeriodBounds,
@@ -79,25 +74,7 @@ import {
   computeTopIdentifiedCustomers,
 } from '../erp-analytics';
 
-// ----------------------------------------------------------------------
-
-type SaleChannelKey = 'pos' | 'online' | 'table';
-
-type ChannelMarginRow = {
-  channel: SaleChannelKey;
-  label: string;
-  revenue: number;
-  cogs: number;
-  marginPct: number | null;
-};
-
-const CHANNEL_MARGIN_ORDER: SaleChannelKey[] = ['pos', 'online', 'table'];
-
-const CHANNEL_MARGIN_LABELS: Record<SaleChannelKey, string> = {
-  pos: 'PDV (Venda Direta)',
-  online: 'Online / Delivery',
-  table: 'Mesas / Salão',
-};
+import type { DerivedSaleChannel } from '../channel-analytics';
 
 // ----------------------------------------------------------------------
 
@@ -115,52 +92,27 @@ export function OverviewSalesFinanceView() {
 
   const enterpriseId = user?.enterpriseId as string | undefined;
 
-  const [loading, setLoading] = useState(true);
-  const [preset, setPreset] = useState<DateFilterPreset>('7d');
-  const rangePicker = useDateRangePicker(dayjs().subtract(6, 'day'), dayjs());
+  const [preset, setPreset] = useState<DateFilterPreset>('30d');
+  const rangePicker = useDateRangePicker(dayjs().subtract(29, 'day'), dayjs());
   const [channelMetric, setChannelMetric] = useState<'Receita (R$)' | 'Pedidos (Qtd)'>(
     'Receita (R$)'
   );
 
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [payables, setPayables] = useState<Payable[]>([]);
-  const [receivables, setReceivables] = useState<Receivable[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [onlineOrders, setOnlineOrders] = useState<OnlineOrder[]>([]);
+  const { data, loading, refreshing, lastUpdatedAt, refresh } = useErpDashboardData(enterpriseId);
+  const { sales, products, payables, receivables, customers, onlineOrders, onlineStoreSlug } = data;
 
-  const loadData = useCallback(async () => {
-    if (!enterpriseId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const [salesRows, productRows, payableRows, receivableRows, customerRows, orderRows] =
-        await Promise.all([
-          listSales(enterpriseId),
-          listProducts(enterpriseId),
-          listPayables(enterpriseId),
-          listReceivables(enterpriseId),
-          listCustomers(enterpriseId),
-          listOnlineOrders(enterpriseId),
-        ]);
-      setSales(salesRows);
-      setProducts(productRows);
-      setPayables(payableRows);
-      setReceivables(receivableRows);
-      setCustomers(customerRows);
-      setOnlineOrders(orderRows);
-    } catch (error) {
-      console.error('Sales & Finance dashboard load error:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [enterpriseId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const channelLabel = useCallback(
+    (channel: DerivedSaleChannel): string => {
+      const fallbacks: Record<DerivedSaleChannel, string> = {
+        pos: 'PDV / Loja Física',
+        table: 'Mesas / Salão',
+        online_catalog: 'Cardápio Digital',
+        order_manager: 'Gestor / WhatsApp',
+      };
+      return t(`dashboardAnalytics.channels.${channel}`, { defaultValue: fallbacks[channel] });
+    },
+    [t]
+  );
 
   const bounds = useMemo(
     () => resolvePeriodBounds(preset, rangePicker.startDate, rangePicker.endDate),
@@ -193,7 +145,29 @@ export function OverviewSalesFinanceView() {
 
   const dre = useMemo(() => calculateDreReport({ sales: filteredSales }), [filteredSales]);
 
-  const channels = useMemo(() => computeChannelBreakdown(sales, bounds), [bounds, sales]);
+  const channels4Way = useMemo(
+    () => computeChannelBreakdown4Way({ sales, onlineOrders, bounds }),
+    [bounds, onlineOrders, sales]
+  );
+
+  const prevChannels4Way = useMemo(
+    () =>
+      prevBounds
+        ? computeChannelBreakdown4Way({ sales, onlineOrders, bounds: prevBounds })
+        : null,
+    [onlineOrders, prevBounds, sales]
+  );
+
+  const productPerf = useMemo(
+    () => computeProductSalesPerformance({ sales, products, bounds }),
+    [bounds, products, sales]
+  );
+
+  const utmSummary = useMemo(
+    () => computeUtmAttribution({ onlineOrders, bounds }),
+    [bounds, onlineOrders]
+  );
+
   const fiscal = useMemo(() => computeFiscalSummary(sales, bounds), [bounds, sales]);
   const funnel = useMemo(
     () => computeOnlineOrderFunnel(onlineOrders, bounds),
@@ -203,7 +177,6 @@ export function OverviewSalesFinanceView() {
     () => computeTodayAndMonthForecast({ sales, payables }),
     [payables, sales]
   );
-  const topProducts = useMemo(() => computeTopProducts(sales, bounds, 8), [bounds, sales]);
   const topCustomers = useMemo(
     () => computeTopIdentifiedCustomers(sales, customers, bounds, 8),
     [bounds, customers, sales]
@@ -220,34 +193,6 @@ export function OverviewSalesFinanceView() {
       ),
     [bounds, sales]
   );
-
-  const channelMargins = useMemo((): ChannelMarginRow[] => {
-    const totals: Record<SaleChannelKey, { revenue: number; cogs: number }> = {
-      pos: { revenue: 0, cogs: 0 },
-      online: { revenue: 0, cogs: 0 },
-      table: { revenue: 0, cogs: 0 },
-    };
-
-    completedInBounds.forEach((sale) => {
-      const channel: SaleChannelKey =
-        sale.channel === 'online' || sale.channel === 'table' ? sale.channel : 'pos';
-      const revenue = Number(sale.total) || Number(sale.subtotal) || 0;
-      const cogs = Number(sale.totalCost) || 0;
-      totals[channel].revenue += revenue;
-      totals[channel].cogs += cogs;
-    });
-
-    return CHANNEL_MARGIN_ORDER.map((channel) => {
-      const { revenue, cogs } = totals[channel];
-      return {
-        channel,
-        label: CHANNEL_MARGIN_LABELS[channel],
-        revenue,
-        cogs,
-        marginPct: revenue > 0 ? ((revenue - cogs) / revenue) * 100 : null,
-      };
-    });
-  }, [completedInBounds]);
 
   const payrollAmount = useMemo(
     () =>
@@ -306,55 +251,90 @@ export function OverviewSalesFinanceView() {
       accrual.dailySeries.length ? accrual.dailySeries.map((d) => Math.round(d.netProfit)) : [0],
     [accrual.dailySeries]
   );
+  const ordersSpark = useMemo(
+    () =>
+      channels4Way.dailySeries.length
+        ? channels4Way.dailySeries.map(
+            (d) => d.posCount + d.tableCount + d.onlineCatalogCount + d.orderManagerCount
+          )
+        : [0],
+    [channels4Way.dailySeries]
+  );
 
-  // Channel Area Chart (POS vs Online)
+  // 4-Channel Area Chart
   const channelChartCategories = useMemo(
     () =>
-      channels.dailySeries.length ? channels.dailySeries.map((d) => d.date.slice(5)) : ['—'],
-    [channels.dailySeries]
+      channels4Way.dailySeries.length
+        ? channels4Way.dailySeries.map((d) => d.date.slice(5))
+        : ['—'],
+    [channels4Way.dailySeries]
   );
 
   const channelChartSeries = useMemo(() => {
+    const empty = [0];
     if (channelMetric === 'Pedidos (Qtd)') {
       return [
         {
-          name: 'PDV (Venda Direta)',
-          data: channels.dailySeries.length ? channels.dailySeries.map((d) => d.posCount) : [0],
+          name: channelLabel('pos'),
+          data: channels4Way.dailySeries.length
+            ? channels4Way.dailySeries.map((d) => d.posCount)
+            : empty,
         },
         {
-          name: 'Online / Delivery',
-          data: channels.dailySeries.length ? channels.dailySeries.map((d) => d.onlineCount) : [0],
+          name: channelLabel('table'),
+          data: channels4Way.dailySeries.length
+            ? channels4Way.dailySeries.map((d) => d.tableCount)
+            : empty,
         },
         {
-          name: 'Mesas / Salão',
-          data: channels.dailySeries.length ? channels.dailySeries.map((d) => d.tableCount) : [0],
+          name: channelLabel('online_catalog'),
+          data: channels4Way.dailySeries.length
+            ? channels4Way.dailySeries.map((d) => d.onlineCatalogCount)
+            : empty,
+        },
+        {
+          name: channelLabel('order_manager'),
+          data: channels4Way.dailySeries.length
+            ? channels4Way.dailySeries.map((d) => d.orderManagerCount)
+            : empty,
         },
       ];
     }
     return [
       {
-        name: 'PDV (Venda Direta)',
-        data: channels.dailySeries.length
-          ? channels.dailySeries.map((d) => Math.round(d.posRevenue))
-          : [0],
+        name: channelLabel('pos'),
+        data: channels4Way.dailySeries.length
+          ? channels4Way.dailySeries.map((d) => Math.round(d.posRevenue))
+          : empty,
       },
       {
-        name: 'Online / Delivery',
-        data: channels.dailySeries.length
-          ? channels.dailySeries.map((d) => Math.round(d.onlineRevenue))
-          : [0],
+        name: channelLabel('table'),
+        data: channels4Way.dailySeries.length
+          ? channels4Way.dailySeries.map((d) => Math.round(d.tableRevenue))
+          : empty,
       },
       {
-        name: 'Mesas / Salão',
-        data: channels.dailySeries.length
-          ? channels.dailySeries.map((d) => Math.round(d.tableRevenue))
-          : [0],
+        name: channelLabel('online_catalog'),
+        data: channels4Way.dailySeries.length
+          ? channels4Way.dailySeries.map((d) => Math.round(d.onlineCatalogRevenue))
+          : empty,
+      },
+      {
+        name: channelLabel('order_manager'),
+        data: channels4Way.dailySeries.length
+          ? channels4Way.dailySeries.map((d) => Math.round(d.orderManagerRevenue))
+          : empty,
       },
     ];
-  }, [channelMetric, channels.dailySeries]);
+  }, [channelLabel, channelMetric, channels4Way.dailySeries]);
 
   const channelChartOptions = useChart({
-    colors: [theme.palette.primary.main, theme.palette.info.main, theme.palette.warning.main],
+    colors: [
+      theme.palette.primary.main,
+      theme.palette.warning.main,
+      theme.palette.info.main,
+      theme.palette.secondary.main,
+    ],
     xaxis: { categories: channelChartCategories },
     tooltip: {
       y: {
@@ -425,7 +405,22 @@ export function OverviewSalesFinanceView() {
   const revenueGrowth = prevAccrual
     ? calcGrowthPercent(accrual.netRevenue, prevAccrual.netRevenue)
     : null;
+  const ordersGrowth = prevChannels4Way
+    ? calcGrowthPercent(channels4Way.totalOrders, prevChannels4Way.totalOrders)
+    : null;
+  const ticketGrowth = prevChannels4Way
+    ? calcGrowthPercent(channels4Way.avgTicket, prevChannels4Way.avgTicket)
+    : null;
+  const discountsGrowth = prevChannels4Way
+    ? calcGrowthPercent(
+        channels4Way.totalDiscountAndCoupons,
+        prevChannels4Way.totalDiscountAndCoupons
+      )
+    : null;
   const cogsGrowth = prevAccrual ? calcGrowthPercent(accrual.cogs, prevAccrual.cogs) : null;
+  const grossMarginGrowth = prevAccrual
+    ? calcGrowthPercent(accrual.grossMarginPercent, prevAccrual.grossMarginPercent)
+    : null;
   const expenseGrowth = prevAccrual
     ? calcGrowthPercent(accrual.operatingExpenses, prevAccrual.operatingExpenses)
     : null;
@@ -469,7 +464,12 @@ export function OverviewSalesFinanceView() {
         preset={preset}
         onPresetChange={setPreset}
         rangePicker={rangePicker}
-        title="Filtro de período — Vendas, Canais, Fiscal e Financeiro"
+        presets={DASHBOARD_PERIOD_PRESETS}
+        maxRangeDays={31}
+        onRefresh={refresh}
+        refreshing={refreshing}
+        lastUpdatedAt={lastUpdatedAt}
+        title="Filtro de período — Vendas, Canais, Origem (UTM), Fiscal e Financeiro"
       />
 
       {loading ? (
@@ -637,13 +637,14 @@ export function OverviewSalesFinanceView() {
             </Card>
           </Grid>
 
-          {/* Faixa 2: 4 KPIs do Período */}
-          <Grid xs={12} sm={6} md={3}>
+          {/* Faixa 2: 6 KPIs Principais de Vendas & Margem (2 linhas × 3 cards) */}
+          <Grid xs={12} sm={6} md={4}>
             <ErpKpiCard
-              title="Receita Líquida"
+              title="Faturamento"
+              scope="all_channels"
               value={fCurrency(accrual.netRevenue)}
               percent={revenueGrowth}
-              subtitle={`${channels.totalCount} vendas • Ticket médio ${fCurrency(channels.avgTicket)}`}
+              subtitle={`${channels4Way.totalOrders} pedidos concluídos no período`}
               chart={{
                 colors: [theme.palette.primary.light, theme.palette.primary.main],
                 categories: dailyCats,
@@ -652,23 +653,227 @@ export function OverviewSalesFinanceView() {
             />
           </Grid>
 
-          <Grid xs={12} sm={6} md={3}>
+          <Grid xs={12} sm={6} md={4}>
             <ErpKpiCard
-              title="CMV (Custo Mercadorias)"
-              value={fCurrency(accrual.cogs)}
-              percent={cogsGrowth}
-              subtitle={`Lucro bruto ${fCurrency(accrual.grossProfit)} (${accrual.grossMarginPercent}%)`}
+              title="Pedidos"
+              scope="all_channels"
+              value={fNumber(channels4Way.totalOrders)}
+              percent={ordersGrowth}
+              subtitle={`${fNumber(channels4Way.totalItems)} itens vendidos no total`}
+              chartType="bar"
+              chart={{
+                colors: [theme.palette.info.light, theme.palette.info.main],
+                categories: channelChartCategories,
+                series: ordersSpark,
+              }}
+            />
+          </Grid>
+
+          <Grid xs={12} sm={6} md={4}>
+            <ErpKpiCard
+              title="Ticket Médio"
+              scope="all_channels"
+              value={fCurrency(channels4Way.avgTicket)}
+              percent={ticketGrowth}
+              subtitle={`PDV ${fCurrency(channels4Way.byChannel.pos.avgTicket)} • Digital ${fCurrency(channels4Way.byChannel.online_catalog.avgTicket)}`}
+              chart={{
+                colors: [theme.palette.secondary.light, theme.palette.secondary.main],
+                categories: dailyCats,
+                series: revenueSpark,
+              }}
+            />
+          </Grid>
+
+          <Grid xs={12} sm={6} md={4}>
+            <ErpKpiCard
+              title="Descontos & Cupons"
+              scope="all_channels"
+              value={fCurrency(channels4Way.totalDiscountAndCoupons)}
+              percent={discountsGrowth}
+              subtitle={
+                channels4Way.totalDiscountAndCoupons > 0
+                  ? 'Soma de descontos aplicados e cupons no período'
+                  : 'Nenhum desconto ou cupom concedido no período'
+              }
+              chartType="bar"
               chart={{
                 colors: [theme.palette.warning.light, theme.palette.warning.main],
+                categories: dailyCats,
+                series: expenseSpark,
+              }}
+            />
+          </Grid>
+
+          <Grid xs={12} sm={6} md={4}>
+            <ErpKpiCard
+              title="CMV Estimado"
+              scope="all_channels"
+              value={fCurrency(accrual.cogs)}
+              percent={cogsGrowth}
+              subtitle={`Custo de mercadorias vendidas (${accrual.netRevenue > 0 ? fPercent((accrual.cogs / accrual.netRevenue) * 100) : '0%'} da receita)`}
+              chart={{
+                colors: [theme.palette.error.light, theme.palette.error.main],
                 categories: dailyCats,
                 series: cogsSpark,
               }}
             />
           </Grid>
 
-          <Grid xs={12} sm={6} md={3}>
+          <Grid xs={12} sm={6} md={4}>
+            <ErpKpiCard
+              title="Margem Bruta"
+              scope="all_channels"
+              value={fPercent(accrual.grossMarginPercent)}
+              percent={grossMarginGrowth}
+              subtitle={`Lucro bruto: ${fCurrency(accrual.grossProfit)}`}
+              chart={{
+                colors: [theme.palette.success.light, theme.palette.success.main],
+                categories: dailyCats,
+                series: profitSpark,
+              }}
+            />
+          </Grid>
+
+          {/* Faixa 3: Evolução Comparativa (Atual × Período Anterior Tracejado + Dia/Semana/Mês) */}
+          <Grid xs={12}>
+            <PeriodComparisonChart
+              sales={sales}
+              currentBounds={bounds}
+              previousBounds={prevBounds}
+            />
+          </Grid>
+
+          {/* Faixa 4: Quebra Obrigatória por 4 Canais (Gráfico + Tabela Margem/Share) */}
+          <Grid xs={12} lg={7}>
+            <Card sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
+              <CardHeader
+                title={
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <span>Vendas por Canal (4 Canais)</span>
+                    <ScopeChip scope="all_channels" />
+                  </Stack>
+                }
+                subheader={`PDV ${fPercent(channels4Way.byChannel.pos.revenueSharePercent)} • Mesas ${fPercent(channels4Way.byChannel.table.revenueSharePercent)} • Digital ${fPercent(channels4Way.byChannel.online_catalog.revenueSharePercent)} • Gestor ${fPercent(channels4Way.byChannel.order_manager.revenueSharePercent)}`}
+                action={
+                  <ChartSelect
+                    options={['Receita (R$)', 'Pedidos (Qtd)']}
+                    value={channelMetric}
+                    onChange={(val) => setChannelMetric(val as 'Receita (R$)' | 'Pedidos (Qtd)')}
+                  />
+                }
+                sx={{ mb: 2 }}
+              />
+
+              <ChartLegends
+                colors={channelChartOptions?.colors}
+                labels={[
+                  channelLabel('pos'),
+                  channelLabel('table'),
+                  channelLabel('online_catalog'),
+                  channelLabel('order_manager'),
+                ]}
+                values={
+                  channelMetric === 'Pedidos (Qtd)'
+                    ? [
+                        `${channels4Way.byChannel.pos.ordersCount} ped.`,
+                        `${channels4Way.byChannel.table.ordersCount} mesas`,
+                        `${channels4Way.byChannel.online_catalog.ordersCount} ped.`,
+                        `${channels4Way.byChannel.order_manager.ordersCount} ped.`,
+                      ]
+                    : [
+                        fCurrency(channels4Way.byChannel.pos.revenue),
+                        fCurrency(channels4Way.byChannel.table.revenue),
+                        fCurrency(channels4Way.byChannel.online_catalog.revenue),
+                        fCurrency(channels4Way.byChannel.order_manager.revenue),
+                      ]
+                }
+                sx={{ px: 3, gap: 2 }}
+              />
+
+              <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center' }}>
+                <Chart
+                  type="area"
+                  series={channelChartSeries}
+                  options={channelChartOptions}
+                  height={300}
+                  sx={{ width: 1, py: 2, pl: 1, pr: 2.5 }}
+                />
+              </Box>
+            </Card>
+          </Grid>
+
+          <Grid xs={12} lg={5}>
+            <Card sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
+              <CardHeader
+                title={
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <span>Margem & Share por Canal</span>
+                    <ScopeChip scope="all_channels" />
+                  </Stack>
+                }
+                subheader="Receita, pedidos, ticket médio, CMV e margem bruta"
+                sx={{ mb: 1 }}
+              />
+              <Scrollbar>
+                <Table sx={{ minWidth: 460 }}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Canal</TableCell>
+                      <TableCell align="right">Ped.</TableCell>
+                      <TableCell align="right">Receita</TableCell>
+                      <TableCell align="right">Ticket</TableCell>
+                      <TableCell align="right">Margem</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {channels4Way.ordered.map((row) => (
+                      <TableRow key={row.channel}>
+                        <TableCell>
+                          <ListItemText
+                            primary={channelLabel(row.channel)}
+                            secondary={`Share: ${fPercent(row.revenueSharePercent)} • CMV ${fCurrency(row.cogs)}`}
+                            primaryTypographyProps={{ variant: 'subtitle2' }}
+                            secondaryTypographyProps={{ variant: 'caption' }}
+                          />
+                        </TableCell>
+                        <TableCell align="right">{fNumber(row.ordersCount)}</TableCell>
+                        <TableCell align="right">{fCurrency(row.revenue)}</TableCell>
+                        <TableCell align="right">{fCurrency(row.avgTicket)}</TableCell>
+                        <TableCell align="right">
+                          {row.marginPercent === null ? (
+                            '—'
+                          ) : (
+                            <Label
+                              variant="soft"
+                              color={row.marginPercent >= 30 ? 'success' : 'warning'}
+                            >
+                              {fPercent(row.marginPercent)}
+                            </Label>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Scrollbar>
+            </Card>
+          </Grid>
+
+          {/* Faixa 5: Origem & Campanhas (UTM) */}
+          <Grid xs={12}>
+            <UtmAttributionCard summary={utmSummary} storeSlug={onlineStoreSlug} />
+          </Grid>
+
+          {/* Faixa 6: Tabela Completa de Vendas por Produto (Paginada, Ordenável, CSV/XLSX) */}
+          <Grid xs={12}>
+            <ProductSalesTableCard rows={productPerf.rows} groupTotals={productPerf.byGroup} />
+          </Grid>
+
+          {/* Faixa 7a: Indicadores Financeiros Avançados (Despesas, Lucro Líquido, Folha, CMV Drift) */}
+          <Grid xs={12} sm={6} lg={3}>
             <ErpKpiCard
               title="Despesas Operacionais"
+              scope="financial_accrual"
               value={fCurrency(accrual.operatingExpenses)}
               percent={expenseGrowth}
               subtitle={
@@ -685,9 +890,10 @@ export function OverviewSalesFinanceView() {
             />
           </Grid>
 
-          <Grid xs={12} sm={6} md={3}>
+          <Grid xs={12} sm={6} lg={3}>
             <ErpKpiCard
               title="Lucro Líquido Estimado"
+              scope="financial_accrual"
               value={fCurrency(accrual.netProfit)}
               percent={profitGrowth}
               subtitle={`Margem líquida: ${accrual.netMarginPercent}%`}
@@ -699,58 +905,15 @@ export function OverviewSalesFinanceView() {
             />
           </Grid>
 
-          {/* Faixa 2b: Margem por canal + Peso da folha + CMV drift */}
-          <Grid xs={12} lg={6}>
-            <Card sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
-              <CardHeader
-                title="Margem por Canal"
-                subheader="Receita × CMV das vendas concluídas no período"
-                sx={{ mb: 1 }}
-              />
-              <Scrollbar>
-                <Table sx={{ minWidth: 420 }}>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Canal</TableCell>
-                      <TableCell align="right">Receita</TableCell>
-                      <TableCell align="right">CMV</TableCell>
-                      <TableCell align="right">Margem</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {channelMargins.map((row) => (
-                      <TableRow key={row.channel}>
-                        <TableCell>
-                          <Typography variant="subtitle2">{row.label}</Typography>
-                        </TableCell>
-                        <TableCell align="right">{fCurrency(row.revenue)}</TableCell>
-                        <TableCell align="right">{fCurrency(row.cogs)}</TableCell>
-                        <TableCell align="right">
-                          {row.marginPct === null ? (
-                            '—'
-                          ) : (
-                            <Label
-                              variant="soft"
-                              color={row.marginPct >= 30 ? 'success' : 'warning'}
-                            >
-                              {fPercent(row.marginPct)}
-                            </Label>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </Scrollbar>
-            </Card>
-          </Grid>
-
           <Grid xs={12} sm={6} lg={3}>
-            <Card sx={{ p: 3, height: 1 }}>
-              <Typography variant="subtitle2" color="text.secondary">
-                {t('kpi.laborCostPercent', { defaultValue: 'Peso da folha' })}
-              </Typography>
-              <Typography variant="h4" sx={{ mt: 1 }}>
+            <Card sx={{ p: 3, height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  {t('kpi.laborCostPercent', { defaultValue: 'Peso da folha' })}
+                </Typography>
+                <ScopeChip scope="financial_accrual" />
+              </Stack>
+              <Typography variant="h4" sx={{ my: 1 }}>
                 {laborPercent === null ? '—' : fPercent(laborPercent)}
               </Typography>
               <Typography variant="caption" color="text.secondary">
@@ -761,18 +924,20 @@ export function OverviewSalesFinanceView() {
           </Grid>
 
           <Grid xs={12} sm={6} lg={3}>
-            <Card sx={{ p: 3, height: 1 }}>
+            <Card sx={{ p: 3, height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
               <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
                 <Typography variant="subtitle2" color="text.secondary">
                   {t('kpi.cmvDrift', { defaultValue: 'CMV teórico × real' })}
                 </Typography>
-                {cmvDrift.alert && (
+                {cmvDrift.alert ? (
                   <Label variant="soft" color="error">
                     Alerta
                   </Label>
+                ) : (
+                  <ScopeChip scope="all_channels" />
                 )}
               </Stack>
-              <Typography variant="h4" sx={{ mt: 1 }}>
+              <Typography variant="h4" sx={{ my: 1 }}>
                 {cmvDrift.varPct === null ? '—' : fPercent(cmvDrift.varPct * 100)}
               </Typography>
               <Typography variant="caption" color="text.secondary">
@@ -781,67 +946,11 @@ export function OverviewSalesFinanceView() {
             </Card>
           </Grid>
 
-          {/* Faixa 3: Comparativo PDV vs Online/Delivery vs Mesas + Formas de Pagamento */}
-          <Grid xs={12} lg={8}>
-            <Card sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
-              <CardHeader
-                title="Vendas por Canal — PDV, Online/Delivery e Mesas"
-                subheader={`PDV: ${fPercent(channels.posSharePercent)} • Online: ${fPercent(channels.onlineSharePercent)} • Mesas: ${fPercent(channels.tableSharePercent)}`}
-                action={
-                  <ChartSelect
-                    options={['Receita (R$)', 'Pedidos (Qtd)']}
-                    value={channelMetric}
-                    onChange={(val) => setChannelMetric(val as 'Receita (R$)' | 'Pedidos (Qtd)')}
-                  />
-                }
-                sx={{ mb: 2 }}
-              />
-
-              <ChartLegends
-                colors={channelChartOptions?.colors}
-                labels={['PDV (Venda Direta)', 'Online / Delivery', 'Mesas / Salão']}
-                values={
-                  channelMetric === 'Pedidos (Qtd)'
-                    ? [
-                        `${channels.posCount} vendas`,
-                        `${channels.onlineCount} pedidos`,
-                        `${channels.tableCount} mesas`,
-                      ]
-                    : [
-                        fCurrency(channels.posRevenue),
-                        fCurrency(channels.onlineRevenue),
-                        fCurrency(channels.tableRevenue),
-                      ]
-                }
-                sx={{ px: 3, gap: 3 }}
-              />
-
-              <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center' }}>
-                <Chart
-                  type="area"
-                  series={channelChartSeries}
-                  options={channelChartOptions}
-                  height={320}
-                  sx={{ width: 1, py: 2.5, pl: 1, pr: 2.5 }}
-                />
-              </Box>
-            </Card>
-          </Grid>
-
-          <Grid xs={12} lg={4}>
-            <AppCurrentDownload
-              title="Formas de Pagamento"
-              subheader={`Total recebido: ${fCurrency(accrual.netRevenue)}`}
-              chart={{ series: paymentChartSeries }}
-              sx={{ height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
-            />
-          </Grid>
-
-          {/* Faixa 4: Evolução Financeira + Despesas por Categoria (mesma altura!) */}
+          {/* Faixa 7b: Raio-X Financeiro Diário + Formas de Pagamento */}
           <Grid xs={12} lg={7}>
             <BankingBalanceStatistics
               title="Raio-X Financeiro Diário"
-              subheader="Receita × CMV × Despesas × Lucro Líquido"
+              subheader="Competência financeira — Receita × CMV × Despesas × Lucro Líquido"
               chart={balanceStatisticsChart}
               sx={{ height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
             />
@@ -849,8 +958,18 @@ export function OverviewSalesFinanceView() {
 
           <Grid xs={12} lg={5}>
             <AppCurrentDownload
+              title="Formas de Pagamento"
+              subheader={`Todas as plataformas — total recebido: ${fCurrency(accrual.netRevenue)}`}
+              chart={{ series: paymentChartSeries }}
+              sx={{ height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+            />
+          </Grid>
+
+          {/* Faixa 7c: Despesas por Categoria + Contas a Pagar & Receber */}
+          <Grid xs={12} lg={5}>
+            <AppCurrentDownload
               title="Despesas por Categoria"
-              subheader={`Total no período: ${fCurrency(accrual.operatingExpenses)}`}
+              subheader={`Competência financeira — total: ${fCurrency(accrual.operatingExpenses)}`}
               chart={{
                 series: expenseChartSeries.length
                   ? expenseChartSeries
@@ -860,11 +979,15 @@ export function OverviewSalesFinanceView() {
             />
           </Grid>
 
-          {/* Faixa 5: Contas a Pagar & Receber + Funil de Pedidos Online (mesma altura!) */}
-          <Grid xs={12} lg={5}>
+          <Grid xs={12} lg={7}>
             <Card sx={{ height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
               <CardHeader
-                title="Contas a Pagar & Receber"
+                title={
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <span>Contas a Pagar & Receber</span>
+                    <ScopeChip scope="financial_accrual" />
+                  </Stack>
+                }
                 subheader="Obrigações em aberto e vencidas"
                 action={
                   <Button
@@ -877,7 +1000,7 @@ export function OverviewSalesFinanceView() {
                   </Button>
                 }
               />
-              <Stack spacing={2.25} sx={{ p: 3 }}>
+              <Stack spacing={2.5} sx={{ p: 3 }}>
                 <Box>
                   <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.75 }}>
                     <Typography variant="subtitle2">A Receber em Aberto</Typography>
@@ -942,11 +1065,17 @@ export function OverviewSalesFinanceView() {
             </Card>
           </Grid>
 
+          {/* Faixa 7d: Funil Operacional Online + Clientes Identificados */}
           <Grid xs={12} lg={7}>
             <Card sx={{ height: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
               <CardHeader
-                title="Funil de Pedidos Online (Catálogo Digital)"
-                subheader={`Taxa de aceite/conversão: ${fPercent(funnel.conversionRate)} • Valor bruto: ${fCurrency(funnel.totalOnlineOrderValue)}`}
+                title={
+                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                    <span>Funil Operacional de Pedidos Online</span>
+                    <ScopeChip scope="digital_only" />
+                  </Stack>
+                }
+                subheader={`Taxa de aceite: ${fPercent(funnel.conversionRate)} • Valor bruto digital: ${fCurrency(funnel.totalOnlineOrderValue)}`}
                 action={
                   <Button
                     component={RouterLink}
@@ -990,93 +1119,16 @@ export function OverviewSalesFinanceView() {
             </Card>
           </Grid>
 
-          {/* Faixa 6: Produtos Mais Vendidos + Clientes Identificados */}
-          <Grid xs={12} lg={7}>
-            <Card sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
-              <CardHeader
-                title="Produtos Mais Vendidos"
-                subheader="Ranking por receita, quantidade vendida e margem bruta"
-                action={
-                  <Button
-                    component={RouterLink}
-                    href={paths.dashboard.products.list}
-                    size="small"
-                    endIcon={<Iconify icon="eva:arrow-ios-forward-fill" width={16} />}
-                  >
-                    Ver produtos
-                  </Button>
-                }
-                sx={{ mb: 2 }}
-              />
-              {topProducts.length === 0 ? (
-                <Box sx={{ py: 5 }}>
-                  <EmptyContent title="Nenhuma venda de produto no período" />
-                </Box>
-              ) : (
-                <Scrollbar>
-                  <Table sx={{ minWidth: 620 }}>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>#</TableCell>
-                        <TableCell>Produto</TableCell>
-                        <TableCell align="right">Qtd. Vendida</TableCell>
-                        <TableCell align="right">Receita</TableCell>
-                        <TableCell align="right">Lucro Bruto</TableCell>
-                        <TableCell align="right">Margem</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {topProducts.map((item, idx) => (
-                        <TableRow key={item.productId || item.productSku || idx}>
-                          <TableCell>
-                            <Label variant="soft" color={RANK_COLORS[Math.min(idx, 3)]}>
-                              Top {idx + 1}
-                            </Label>
-                          </TableCell>
-                          <TableCell>
-                            <ListItemText
-                              primary={item.productName}
-                              secondary={item.productSku || '—'}
-                              primaryTypographyProps={{ variant: 'subtitle2' }}
-                              secondaryTypographyProps={{ variant: 'caption' }}
-                            />
-                          </TableCell>
-                          <TableCell align="right">
-                            <Typography variant="subtitle2">
-                              {fNumber(item.qtySold)} {item.unit}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="right">{fCurrency(item.revenue)}</TableCell>
-                          <TableCell align="right">
-                            <Typography
-                              variant="subtitle2"
-                              color={item.profit >= 0 ? 'success.main' : 'error.main'}
-                            >
-                              {fCurrency(item.profit)}
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="right">
-                            <Label
-                              variant="soft"
-                              color={item.marginPercent >= 30 ? 'success' : 'warning'}
-                            >
-                              {fPercent(item.marginPercent)}
-                            </Label>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </Scrollbar>
-              )}
-            </Card>
-          </Grid>
-
           <Grid xs={12} lg={5}>
             <Card sx={{ height: 1, display: 'flex', flexDirection: 'column' }}>
               <CardHeader
-                title="Clientes Identificados que Mais Compraram"
-                subheader="Exclui vendas anônimas de balcão"
+                title={
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <span>Clientes Identificados</span>
+                    <ScopeChip scope="all_channels" />
+                  </Stack>
+                }
+                subheader="Maiores compradores (exclui vendas anônimas de balcão)"
                 action={
                   <Button
                     component={RouterLink}
@@ -1090,9 +1142,12 @@ export function OverviewSalesFinanceView() {
                 sx={{ mb: 2 }}
               />
               {topCustomers.length === 0 ? (
-                <Box sx={{ py: 5 }}>
-                  <EmptyContent title="Nenhum cliente identificado no período" />
-                </Box>
+                <ActionableEmptyState
+                  title="Nenhum cliente identificado no período"
+                  description="Vincule clientes no PDV ou receba pedidos online para acompanhar recorrência."
+                  actionLabel="Ver clientes"
+                  actionHref={paths.dashboard.customers.list}
+                />
               ) : (
                 <Scrollbar>
                   <Table sx={{ minWidth: 420 }}>
@@ -1150,7 +1205,7 @@ export function OverviewSalesFinanceView() {
             </Card>
           </Grid>
 
-          {/* Faixa 7: Notas Fiscais Geradas (NFC-e) */}
+          {/* Faixa 8: Notas Fiscais Geradas (NFC-e) */}
           <Grid xs={12}>
             <ErpNfceOverviewCard sales={filteredSales} fiscal={fiscal} maxRows={8} />
           </Grid>
