@@ -26,6 +26,7 @@ import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { BillingSettingsForm } from '../billing-settings-form';
 import { EvolutionSettingsCard } from '../evolution-settings-card';
 import { AiAssistantSettingsCard } from '../ai-assistant-settings-card';
+import { WalletCredentialsSettingsCard } from '../wallet-credentials-settings-card';
 
 // ----------------------------------------------------------------------
 
@@ -104,6 +105,7 @@ export function BillingSettingsView() {
           <BillingSettingsForm current={settings} onSaved={handleSaved} />
           <EvolutionSettingsCard />
           <AiAssistantSettingsCard />
+          <WalletCredentialsSettingsCard />
         </>
       )}
     </DashboardContent>

@@ -24,6 +24,7 @@ const SupplierEditPage = lazy(() => import('src/pages/supplier/edit'));
 const CustomerListPage = lazy(() => import('src/pages/customer/list'));
 const CustomerCreatePage = lazy(() => import('src/pages/customer/create'));
 const CustomerEditPage = lazy(() => import('src/pages/customer/edit'));
+const LoyaltyListPage = lazy(() => import('src/pages/dashboard/loyalty'));
 const ProductListPage = lazy(() => import('src/pages/inventory/product/list'));
 const ProductCreatePage = lazy(() => import('src/pages/inventory/product/create'));
 const ProductEditPage = lazy(() => import('src/pages/inventory/product/edit'));
@@ -129,6 +130,14 @@ export const dashboardRoutes = [
           { path: 'create', element: <CustomerCreatePage /> },
           { path: ':id/edit', element: <CustomerEditPage /> },
         ],
+      },
+      {
+        path: 'loyalty',
+        element: (
+          <PermissionGuard permission={['customers', 'pos']}>
+            <LoyaltyListPage />
+          </PermissionGuard>
+        ),
       },
       {
         path: 'products',

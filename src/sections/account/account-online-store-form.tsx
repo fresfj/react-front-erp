@@ -91,6 +91,12 @@ const OnlineStoreSchema = zod.object({
     .default('discount_fixed'),
   loyaltyRewardValue: zod.coerce.number().min(0).default(0),
   loyaltyRewardDescription: zod.string().max(240).optional().or(zod.literal('')),
+  walletPassEnabled: zod.boolean().default(true),
+  walletCardColor: zod
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/, 'Informe uma cor hexadecimal válida (ex.: #00A76F)')
+    .default('#00A76F'),
+  walletProximityMessage: zod.string().max(120).optional().or(zod.literal('')),
   aiDiscoveryEnabled: zod.boolean().default(true),
   mcpOrderingEnabled: zod.boolean().default(true),
 });
@@ -152,6 +158,12 @@ function mapEnterpriseToForm(enterprise: Enterprise | null): OnlineStoreSchemaTy
     loyaltyRewardType: store?.loyalty?.rewardType ?? 'discount_fixed',
     loyaltyRewardValue: store?.loyalty?.rewardValue ?? 0,
     loyaltyRewardDescription: store?.loyalty?.rewardDescription || '',
+    walletPassEnabled: store?.loyalty?.walletPassEnabled !== false,
+    walletCardColor:
+      store?.loyalty?.walletCardColor && /^#[0-9A-Fa-f]{6}$/.test(store.loyalty.walletCardColor)
+        ? store.loyalty.walletCardColor
+        : '#00A76F',
+    walletProximityMessage: store?.loyalty?.walletProximityMessage || '',
     aiDiscoveryEnabled: store?.aiDiscoveryEnabled !== false,
     mcpOrderingEnabled: store?.mcpOrderingEnabled !== false,
   };
@@ -232,6 +244,10 @@ export function AccountOnlineStoreForm() {
   const estimatedMinutesValue = watch('estimatedMinutes');
   const loyaltyEnabled = watch('loyaltyEnabled');
   const loyaltyRewardType = watch('loyaltyRewardType');
+  const loyaltyStampsGoal = watch('loyaltyStampsGoal');
+  const walletPassEnabled = watch('walletPassEnabled');
+  const walletCardColor = watch('walletCardColor');
+  const walletProximityMessage = watch('walletProximityMessage');
 
   const [previewDevice, setPreviewDevice] = useState<'both' | 'mobile' | 'desktop'>('both');
 
@@ -333,6 +349,9 @@ export function AccountOnlineStoreForm() {
           rewardType: data.loyaltyRewardType,
           rewardValue: data.loyaltyRewardType === 'free_product' ? 0 : data.loyaltyRewardValue ?? 0,
           rewardDescription: data.loyaltyRewardDescription?.trim() || undefined,
+          walletPassEnabled: data.walletPassEnabled,
+          walletCardColor: data.walletCardColor?.trim() || '#00A76F',
+          walletProximityMessage: data.walletProximityMessage?.trim() || undefined,
         },
         aiDiscoveryEnabled: data.aiDiscoveryEnabled,
         mcpOrderingEnabled: data.mcpOrderingEnabled,
@@ -1277,6 +1296,231 @@ export function AccountOnlineStoreForm() {
                     rows={2}
                     disabled={!canEdit}
                   />
+
+                  <Divider sx={{ borderStyle: 'dashed' }} />
+
+                  <Typography variant="subtitle2">
+                    {t('loyalty.storeForm.walletDivider')}
+                  </Typography>
+
+                  <Box>
+                    <Field.Switch
+                      name="walletPassEnabled"
+                      label={t('loyalty.storeForm.walletPassEnabled')}
+                      disabled={!canEdit}
+                    />
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      display="block"
+                      sx={{ mt: 0.5 }}
+                    >
+                      {t('loyalty.storeForm.walletPassEnabledHelp')}
+                    </Typography>
+                  </Box>
+
+                  {walletPassEnabled && (
+                    <Box
+                      sx={{
+                        display: 'grid',
+                        gap: 3,
+                        gridTemplateColumns: { xs: '1fr', md: '1fr 320px' },
+                        alignItems: 'start',
+                      }}
+                    >
+                      <Stack spacing={2.5}>
+                        <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                          <Box
+                            component="input"
+                            type="color"
+                            aria-label={t('loyalty.storeForm.walletCardColor')}
+                            disabled={!canEdit}
+                            value={
+                              /^#[0-9A-Fa-f]{6}$/.test(walletCardColor || '')
+                                ? walletCardColor
+                                : '#00A76F'
+                            }
+                            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                              setValue('walletCardColor', e.target.value.toUpperCase(), {
+                                shouldValidate: true,
+                                shouldDirty: true,
+                              })
+                            }
+                            sx={{
+                              width: 56,
+                              height: 56,
+                              p: 0.5,
+                              borderRadius: 1,
+                              border: '1px solid',
+                              borderColor: 'divider',
+                              bgcolor: 'transparent',
+                              cursor: canEdit ? 'pointer' : 'not-allowed',
+                              flexShrink: 0,
+                            }}
+                          />
+                          <Field.Text
+                            name="walletCardColor"
+                            label={t('loyalty.storeForm.walletCardColor')}
+                            placeholder="#00A76F"
+                            helperText={t('loyalty.storeForm.walletCardColorHelp')}
+                            inputProps={{ maxLength: 7 }}
+                            disabled={!canEdit}
+                          />
+                        </Stack>
+
+                        <Field.Text
+                          name="walletProximityMessage"
+                          label={t('loyalty.storeForm.walletProximityMessage')}
+                          placeholder={t('loyalty.storeForm.walletProximityPlaceholder')}
+                          helperText={`${(walletProximityMessage || '').length}/120 — ${t('loyalty.storeForm.walletProximityHelp')}`}
+                          inputProps={{ maxLength: 120 }}
+                          multiline
+                          rows={2}
+                          disabled={!canEdit}
+                        />
+                      </Stack>
+
+                      {/* Live Wallet Pass Card Preview */}
+                      <Box>
+                        <Typography variant="caption" color="text.secondary" sx={{ mb: 1, display: 'block' }}>
+                          {t('loyalty.storeForm.previewTitle')} · {t('loyalty.storeForm.previewSubtitle')}
+                        </Typography>
+                        <Box
+                          sx={{
+                            borderRadius: 2.5,
+                            p: 2.25,
+                            color: '#FFFFFF',
+                            background: `linear-gradient(135deg, ${
+                              /^#[0-9A-Fa-f]{6}$/.test(walletCardColor || '')
+                                ? walletCardColor
+                                : '#00A76F'
+                            } 0%, #161C24 140%)`,
+                            boxShadow: (theme) => theme.customShadows.z16,
+                            position: 'relative',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <Stack
+                            direction="row"
+                            alignItems="center"
+                            justifyContent="space-between"
+                            spacing={1}
+                            sx={{ mb: 2 }}
+                          >
+                            <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                              {logoPreview ? (
+                                <Box
+                                  component="img"
+                                  src={logoPreview}
+                                  alt="Store logo"
+                                  sx={{
+                                    width: 30,
+                                    height: 30,
+                                    borderRadius: 1,
+                                    objectFit: 'cover',
+                                    bgcolor: 'rgba(255,255,255,0.2)',
+                                  }}
+                                />
+                              ) : (
+                                <Box
+                                  sx={{
+                                    width: 30,
+                                    height: 30,
+                                    borderRadius: 1,
+                                    bgcolor: 'rgba(255,255,255,0.2)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <Iconify icon="solar:cup-star-bold" width={18} />
+                                </Box>
+                              )}
+                              <Typography variant="subtitle2" noWrap sx={{ color: '#FFFFFF' }}>
+                                {enterprise?.tradeName ||
+                                  enterprise?.name ||
+                                  t('loyalty.storeForm.previewStoreFallback')}
+                              </Typography>
+                            </Stack>
+                            <Typography
+                              variant="caption"
+                              sx={{
+                                px: 1,
+                                py: 0.25,
+                                borderRadius: 1,
+                                bgcolor: 'rgba(255,255,255,0.18)',
+                                fontWeight: 700,
+                                letterSpacing: 0.4,
+                              }}
+                            >
+                              WALLET
+                            </Typography>
+                          </Stack>
+
+                          <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 1.25 }}>
+                            <Box>
+                              <Typography variant="caption" sx={{ opacity: 0.78, letterSpacing: 0.8 }}>
+                                {t('loyalty.storeForm.previewStampsLabel')}
+                              </Typography>
+                              <Typography variant="h4" sx={{ color: '#FFFFFF', lineHeight: 1.1 }}>
+                                7 / {Math.max(2, Number(loyaltyStampsGoal) || 10)}
+                              </Typography>
+                            </Box>
+                            <Box sx={{ textAlign: 'right' }}>
+                              <Typography variant="caption" sx={{ opacity: 0.78, letterSpacing: 0.8 }}>
+                                {t('loyalty.storeForm.previewRewardsLabel')}
+                              </Typography>
+                              <Typography variant="subtitle2" sx={{ color: '#FFFFFF' }}>
+                                1 disp.
+                              </Typography>
+                            </Box>
+                          </Stack>
+
+                          <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
+                            {Array.from({
+                              length: Math.min(12, Math.max(2, Number(loyaltyStampsGoal) || 10)),
+                            }).map((_, idx) => (
+                              <Box
+                                key={idx}
+                                sx={{
+                                  width: 18,
+                                  height: 18,
+                                  borderRadius: '50%',
+                                  bgcolor: idx < 7 ? '#FFFFFF' : 'rgba(255,255,255,0.22)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color:
+                                    /^#[0-9A-Fa-f]{6}$/.test(walletCardColor || '')
+                                      ? walletCardColor
+                                      : '#00A76F',
+                                }}
+                              >
+                                {idx < 7 && <Iconify icon="eva:checkmark-fill" width={12} />}
+                              </Box>
+                            ))}
+                          </Stack>
+
+                          <Box
+                            sx={{
+                              p: 1,
+                              borderRadius: 1.25,
+                              bgcolor: 'rgba(0,0,0,0.22)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 1,
+                            }}
+                          >
+                            <Iconify icon="solar:map-point-bold" width={16} sx={{ flexShrink: 0 }} />
+                            <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.92)' }}>
+                              {walletProximityMessage?.trim() ||
+                                t('loyalty.storeForm.walletProximityPlaceholder')}
+                            </Typography>
+                          </Box>
+                        </Box>
+                      </Box>
+                    </Box>
+                  )}
                 </>
               )}
             </Stack>

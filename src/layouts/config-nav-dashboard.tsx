@@ -147,6 +147,15 @@ export function useNavData(options?: { onlineOrdersCount?: number }): NavSection
             },
           ]
         : []),
+      ...(perms.has('customers') || perms.has('pos')
+        ? [
+            {
+              title: t('nav.loyalty', { defaultValue: 'Fidelidade' }),
+              path: paths.dashboard.loyalty.root,
+              icon: ICONS.ecommerce,
+            },
+          ]
+        : []),
       ...(perms.has('products')
         ? [
             {

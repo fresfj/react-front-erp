@@ -96,6 +96,9 @@ export const paths = {
       create: `${ROOTS.DASHBOARD}/customers/create`,
       edit: (id: string) => `${ROOTS.DASHBOARD}/customers/${id}/edit`,
     },
+    loyalty: {
+      root: `${ROOTS.DASHBOARD}/loyalty`,
+    },
     products: {
       root: `${ROOTS.DASHBOARD}/products`,
       list: `${ROOTS.DASHBOARD}/products/list`,
