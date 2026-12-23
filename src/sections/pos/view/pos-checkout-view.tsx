@@ -53,6 +53,7 @@ import { enqueueNfceAfterSale } from 'src/api/firestore/nfce';
 import { seedDemoErpCatalog } from 'src/api/firestore/seed-demo';
 import { listCashSessions } from 'src/api/firestore/cash-sessions';
 import { listAvailableBatchesFIFO } from 'src/api/firestore/batches';
+import { recordPosLoyaltyTransactionCf } from 'src/api/firestore/loyalty';
 import { listComplementGroups } from 'src/api/firestore/product-complements';
 import { listCustomers, formatCustomerFullAddress } from 'src/api/firestore/customers';
 
@@ -73,6 +74,7 @@ import {
 import { CustomerListDialog } from 'src/sections/customer/customer-list-dialog';
 import { IncrementerButton } from 'src/sections/product/components/incrementer-button';
 import { CustomerQuickNewDialog } from 'src/sections/customer/customer-quick-new-dialog';
+import { calculateClientRewardDiscount } from 'src/sections/public-store/wallet-platform';
 import {
   buildCartLineKey,
   formatComplementsSummaryText,
@@ -83,6 +85,7 @@ import { useAuthContext } from 'src/auth/hooks';
 import { SaleDetailsView } from './sale-details-view';
 import { ProductListDialog } from '../product-list-dialog';
 import { usePosFocusMode } from '../pos-focus-mode-context';
+import { PosLoyaltyCardDialog } from '../pos-loyalty-card-dialog';
 import { getSavedPosCart, setSavedPosCart, clearSavedPosCart } from '../pos-cart-store';
 import {
   pickFifoBatch,
@@ -92,6 +95,7 @@ import {
 } from '../pos-calculator';
 
 import type { ProductSelectionOptions } from '../product-list-dialog';
+import type { AppliedPosLoyaltyCard } from '../pos-loyalty-card-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -161,6 +165,7 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
   const customerPicker = useBoolean();
   const quickCustomerModal = useBoolean();
   const productCatalogModal = useBoolean();
+  const loyaltyDialog = useBoolean();
 
   const enterpriseId = user?.enterpriseId as string | undefined;
   const isAdmin = Boolean(user?.platformAdmin) || user?.role === 'admin';
@@ -182,6 +187,7 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
   }, [cart]);
 
   const [enterprise, setEnterprise] = useState<Enterprise | null>(null);
+  const [appliedLoyaltyCard, setAppliedLoyaltyCard] = useState<AppliedPosLoyaltyCard | null>(null);
   const [discountInput, setDiscountInput] = useState<string>('');
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [payments, setPayments] = useState<SalePayment[]>([{ method: 'pix', amount: 0 }]);
@@ -423,6 +429,29 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
   const surchargeAmount = passFeesToCustomer ? totalPaymentFees : 0;
   const effectiveDeliveryFee = deliveryType === 'delivery' ? deliveryFee : 0;
 
+  const cartSubtotal = useMemo(
+    () =>
+      Math.round(
+        cart.reduce((acc, item) => {
+          const gross =
+            Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.unitPrice) || 0);
+          const ld = Math.min(gross, Math.max(0, Number(item.lineDiscount) || 0));
+          return acc + (gross - ld);
+        }, 0) * 100
+      ) / 100,
+    [cart]
+  );
+
+  const loyaltyRewardPreview = useMemo(() => {
+    if (!appliedLoyaltyCard?.redeemReward) {
+      return { discountAmount: 0, label: '' };
+    }
+    return calculateClientRewardDiscount(appliedLoyaltyCard.loyaltyConfig, cartSubtotal);
+  }, [appliedLoyaltyCard, cartSubtotal]);
+
+  const loyaltyDiscountAmount = loyaltyRewardPreview.discountAmount;
+  const totalOrderDiscount = Math.round((discountAmount + loyaltyDiscountAmount) * 100) / 100;
+
   const summary = useMemo(
     () =>
       calculatePosTotals({
@@ -433,14 +462,23 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
           unitCost: c.unitCost,
           lineDiscount: c.lineDiscount,
         })),
-        discountAmount,
+        discountAmount: totalOrderDiscount,
         deliveryFee: effectiveDeliveryFee,
         surchargeAmount,
         payments: enrichedPayments,
         role: user?.role,
       }),
-    [cart, discountAmount, effectiveDeliveryFee, surchargeAmount, enrichedPayments, user?.role]
+    [cart, totalOrderDiscount, effectiveDeliveryFee, surchargeAmount, enrichedPayments, user?.role]
   );
+
+  const manualDiscountAllowed =
+    discountAmount === 0 ||
+    (cartSubtotal > 0
+      ? (discountAmount / cartSubtotal) * 100 <= summary.maxAllowedDiscountPercent + 0.0001
+      : true);
+
+  const effectiveDiscountAllowed =
+    loyaltyDiscountAmount > 0 ? manualDiscountAllowed : summary.discountAllowed;
 
   useEffect(() => {
     if (payments.length === 1) {
@@ -468,7 +506,7 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
       toast.error(t('pos.errorEmptyCart'));
       return;
     }
-    if (!summary.discountAllowed) {
+    if (!effectiveDiscountAllowed) {
       toast.error(
         t('pos.errorDiscountLimit', {
           percent: summary.combinedDiscountPercent,
@@ -569,11 +607,43 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
 
       await enqueueNfceAfterSale(enterpriseId, saleId, enterprise?.nfceEnabled);
 
+      const loyaltyToRecord = appliedLoyaltyCard;
+      const saleFinalTotal = summary.total;
+
       toast.success(t('pos.createSuccess'));
+
+      if (loyaltyToRecord) {
+        try {
+          const loyaltyResult = await recordPosLoyaltyTransactionCf({
+            enterpriseId,
+            phoneDigits: loyaltyToRecord.card.phoneDigits,
+            customerName: loyaltyToRecord.card.customerName || selectedCustomer?.name,
+            saleId,
+            saleTotal: saleFinalTotal,
+            redeemReward: loyaltyToRecord.redeemReward,
+          });
+          const updatedStamps =
+            loyaltyResult.card?.stampsCount ?? loyaltyToRecord.card.stampsCount;
+          const stampsGoal = loyaltyToRecord.loyaltyConfig.stampsGoal || 10;
+          if (loyaltyToRecord.redeemReward) {
+            toast.success(
+              `Recompensa resgatada e fidelidade atualizada (${updatedStamps}/${stampsGoal} selos)!`
+            );
+          } else {
+            toast.success(`Fidelidade atualizada: ${updatedStamps}/${stampsGoal} selos.`);
+          }
+        } catch (loyaltyError) {
+          console.warn('recordPosLoyaltyTransactionCf failed:', loyaltyError);
+          toast.warning(
+            'Venda concluída! Pontuação fidelidade não pôde ser sincronizada offline.'
+          );
+        }
+      }
 
       clearSavedPosCart();
       setCart([]);
       setSelectedCustomer(null);
+      setAppliedLoyaltyCard(null);
       setSearchQuery('');
       setDiscountInput('');
       setDiscountAmount(0);
@@ -596,12 +666,14 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
       setSubmitting(false);
     }
   }, [
+    appliedLoyaltyCard,
     batches,
     cart,
     customerPicker,
     deliveryAddress,
     deliveryType,
     effectiveDeliveryFee,
+    effectiveDiscountAllowed,
     enterprise?.nfceEnabled,
     enterpriseId,
     enrichedPayments,
@@ -640,6 +712,19 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
             : '—'}
         </Box>
       </Stack>
+
+      {appliedLoyaltyCard?.redeemReward &&
+        (loyaltyDiscountAmount > 0 || Boolean(loyaltyRewardPreview.label)) && (
+          <Stack direction="row">
+            <Box sx={{ color: 'success.main' }}>
+              Recompensa fidelidade
+              {loyaltyRewardPreview.label ? ` (${loyaltyRewardPreview.label})` : ''}
+            </Box>
+            <Box sx={{ width: 160, color: 'success.main', typography: 'subtitle2' }}>
+              {loyaltyDiscountAmount > 0 ? `- ${fCurrency(loyaltyDiscountAmount)}` : 'Brinde'}
+            </Box>
+          </Stack>
+        )}
 
       {deliveryType === 'delivery' && deliveryFee > 0 && (
         <Stack direction="row">
@@ -926,6 +1011,7 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
                             setCart([]);
                             setDiscountAmount(0);
                             setDiscountInput('');
+                            setAppliedLoyaltyCard(null);
                           }}
                         >
                           {t('pos.clearCart')}
@@ -1108,7 +1194,19 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
                 <CardHeader
                   title={t('customers.customerInfo', { defaultValue: 'Cliente' })}
                   action={
-                    <Stack direction="row" spacing={0.5}>
+                    <Stack direction="row" spacing={0.5} alignItems="center">
+                      {enterprise?.onlineStore?.loyalty?.enabled && (
+                        <Button
+                          size="small"
+                          variant={appliedLoyaltyCard ? 'contained' : 'soft'}
+                          color={appliedLoyaltyCard ? 'success' : 'primary'}
+                          startIcon={<Iconify icon="mdi:qrcode-scan" width={16} />}
+                          onClick={loyaltyDialog.onTrue}
+                          sx={{ mr: 0.5 }}
+                        >
+                          Fidelidade
+                        </Button>
+                      )}
                       {selectedCustomer && (
                         <IconButton
                           color="error"
@@ -1192,6 +1290,85 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
                     )}
                   </Stack>
                 </Stack>
+
+                {appliedLoyaltyCard && (
+                  <Box sx={{ px: 3, pb: 2.5 }}>
+                    <Stack
+                      direction="row"
+                      alignItems="center"
+                      justifyContent="space-between"
+                      spacing={1}
+                      sx={{
+                        p: 1.5,
+                        borderRadius: 1.5,
+                        bgcolor: varAlpha(
+                          muiTheme.vars.palette[
+                            appliedLoyaltyCard.redeemReward ? 'success' : 'primary'
+                          ].mainChannel,
+                          0.08
+                        ),
+                        border: (theme) =>
+                          `1px dashed ${
+                            theme.vars.palette[
+                              appliedLoyaltyCard.redeemReward ? 'success' : 'primary'
+                            ].main
+                          }`,
+                      }}
+                    >
+                      <Stack
+                        spacing={0.25}
+                        sx={{ minWidth: 0, cursor: 'pointer', flex: 1 }}
+                        onClick={loyaltyDialog.onTrue}
+                      >
+                        <Stack direction="row" alignItems="center" spacing={0.75} flexWrap="wrap">
+                          <Iconify
+                            icon="solar:card-bold"
+                            width={16}
+                            sx={{
+                              color: appliedLoyaltyCard.redeemReward
+                                ? 'success.main'
+                                : 'primary.main',
+                            }}
+                          />
+                          <Typography variant="subtitle2" noWrap>
+                            {appliedLoyaltyCard.card.customerName ||
+                              appliedLoyaltyCard.card.phoneDigits}
+                          </Typography>
+                          <Label
+                            color={appliedLoyaltyCard.redeemReward ? 'success' : 'primary'}
+                            variant="soft"
+                            sx={{ height: 20 }}
+                          >
+                            {appliedLoyaltyCard.card.stampsCount}/
+                            {appliedLoyaltyCard.loyaltyConfig.stampsGoal || 10} selos
+                          </Label>
+                        </Stack>
+
+                        {appliedLoyaltyCard.redeemReward ? (
+                          <Typography variant="caption" color="success.dark" sx={{ fontWeight: 600 }}>
+                            Resgate ativo: {loyaltyRewardPreview.label}
+                            {loyaltyDiscountAmount > 0
+                              ? ` (- ${fCurrency(loyaltyDiscountAmount)})`
+                              : ''}
+                          </Typography>
+                        ) : (
+                          <Typography variant="caption" color="text.secondary">
+                            Cartão {appliedLoyaltyCard.card.cardCode} • pontuará ao finalizar
+                          </Typography>
+                        )}
+                      </Stack>
+
+                      <IconButton
+                        size="small"
+                        color="inherit"
+                        title="Remover cartão fidelidade"
+                        onClick={() => setAppliedLoyaltyCard(null)}
+                      >
+                        <Iconify icon="mingcute:close-line" width={16} />
+                      </IconButton>
+                    </Stack>
+                  </Box>
+                )}
 
                 <Divider sx={{ borderStyle: 'dashed' }} />
 
@@ -1565,7 +1742,7 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
                     }}
                   />
 
-                  {!summary.discountAllowed && (
+                  {!effectiveDiscountAllowed && (
                     <Alert severity="error">
                       {t('pos.errorDiscountLimit', {
                         percent: summary.combinedDiscountPercent,
@@ -1621,7 +1798,7 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
                     color="primary"
                     loading={submitting}
                     disabled={
-                      !cart.length || !summary.discountAllowed || !summary.isPaymentComplete
+                      !cart.length || !effectiveDiscountAllowed || !summary.isPaymentComplete
                     }
                     onClick={handleCompleteSale}
                   >
@@ -1685,6 +1862,26 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
           toast.success(`${prod.name} adicionado ao carrinho`);
         }}
       />
+
+      {/* POS Loyalty Card Scanner & Redemption Dialog */}
+      {enterpriseId && (
+        <PosLoyaltyCardDialog
+          open={loyaltyDialog.value}
+          onClose={loyaltyDialog.onFalse}
+          enterpriseId={enterpriseId}
+          subtotal={cartSubtotal}
+          currentCard={appliedLoyaltyCard}
+          onApply={(applied) => {
+            setAppliedLoyaltyCard(applied);
+            toast.success(
+              applied.redeemReward
+                ? `Cartão fidelidade vinculado com resgate (${applied.rewardLabel}).`
+                : `Cartão fidelidade ${applied.card.cardCode} vinculado à venda.`
+            );
+          }}
+          onClear={() => setAppliedLoyaltyCard(null)}
+        />
+      )}
 
     </>
   );
