@@ -19,6 +19,7 @@ import { issueSaleNfceCf } from './nfce';
 import { mapOrderUtm } from './online-orders';
 import { enterpriseCollection } from './paths';
 import { omitUndefined } from './omit-undefined';
+import { ensureCustomerForContact } from './customers';
 
 import type { OrderUtmAttribution } from './online-orders';
 
@@ -311,6 +312,22 @@ export async function createSale(enterpriseId: string, input: CreateSaleInput): 
   const movementsCol = enterpriseCollection(enterpriseId, 'stockMovements');
   const customersCol = enterpriseCollection(enterpriseId, 'customers');
 
+  let {customerId} = input;
+  if (!customerId) {
+    try {
+      const ensured = await ensureCustomerForContact(enterpriseId, {
+        name: input.customerName,
+        phone: input.customerPhone,
+        address: input.customerAddress,
+      });
+      if (ensured) {
+        customerId = ensured.id;
+      }
+    } catch {
+      customerId = undefined;
+    }
+  }
+
   const newSaleRef = doc(salesCol);
   const wb = writeBatch(FIRESTORE);
 
@@ -350,10 +367,10 @@ export async function createSale(enterpriseId: string, input: CreateSaleInput): 
     }) as Omit<SaleItem, 'batchCurrentRemaining'>;
   });
 
-  if (input.customerId && input.creditTabAmount && input.creditTabAmount > 0) {
+  if (customerId && input.creditTabAmount && input.creditTabAmount > 0) {
     const currentDebt = Number(input.customerCurrentDebt ?? 0);
     const nextDebt = Math.round((currentDebt + input.creditTabAmount) * 100) / 100;
-    wb.update(doc(customersCol, input.customerId), {
+    wb.update(doc(customersCol, customerId), {
       currentDebt: nextDebt,
       updatedAt: timestamp,
     });
@@ -386,7 +403,7 @@ export async function createSale(enterpriseId: string, input: CreateSaleInput): 
           amount: amounts[i],
           startDate: startYmd,
           dueDate,
-          customerId: input.customerId,
+          customerId,
           customerName: input.customerName || 'Cliente balcão',
           recurrence: 'none',
           installmentIndex: i + 1,
@@ -429,7 +446,7 @@ export async function createSale(enterpriseId: string, input: CreateSaleInput): 
           amount: ccAmounts[i],
           startDate: startYmd,
           dueDate,
-          customerId: input.customerId,
+          customerId,
           customerName: input.customerName || 'Cliente balcão',
           recurrence: 'none',
           installmentIndex: i + 1,
@@ -449,7 +466,7 @@ export async function createSale(enterpriseId: string, input: CreateSaleInput): 
     newSaleRef,
     omitUndefined({
       code: input.code,
-      customerId: input.customerId,
+      customerId,
       customerName: input.customerName,
       customerDocument: input.customerDocument,
       customerPhone: input.customerPhone,

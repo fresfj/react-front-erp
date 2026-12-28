@@ -392,7 +392,105 @@
     "customerInfo": "Cliente",
     "delivery": "Entrega",
     "payment_methods": "Formas de pagamento",
-    "selectOrCreate": "Vincular ou cadastrar cliente"
+    "selectOrCreate": "Vincular ou cadastrar cliente",
+    "columns": {
+      "stamps": "Selos",
+      "lastOrders": "Últimos pedidos"
+    },
+    "actions": {
+      "addStamp": "Adicionar selo",
+      "issueWalletPass": "Emitir cartão Wallet"
+    },
+    "dialogs": {
+      "addStamp": {
+        "description": "Adiciona 1 selo ao cartão de fidelidade do cliente."
+      },
+      "walletIssue": {
+        "title": "Emitir Cartão Wallet",
+        "button": "Emitir Cartão"
+      }
+    },
+    "tabs": {
+      "details": "Dados",
+      "lastOrders": "Últimos pedidos",
+      "loyalty": "Fidelidade"
+    },
+    "loyalty": {
+      "loadError": "Não foi possível carregar a fidelidade do cliente",
+      "phoneRequired": "Informe um telefone no cadastro para consultar o cartão fidelidade.",
+      "stampError": "Não foi possível adicionar o selo.",
+      "walletError": "Não foi possível emitir o cartão Wallet.",
+      "cardTitle": "Cartão fidelidade",
+      "cardSubtitle": "Código {{code}}",
+      "viewAll": "Ver todos os cartões",
+      "historyTitle": "Histórico de selos",
+      "cancel": "Cancelar",
+      "analytics": {
+        "stamps": "Selos",
+        "cycles": "{{count}} ciclos completos",
+        "points": "Pontos",
+        "orders": "{{count}} pedidos elegíveis",
+        "rewards": "Recompensas",
+        "redeemed": "{{count}} resgatadas",
+        "wallet": "Wallet",
+        "walletIssued": "Emitida"
+      },
+      "fields": {
+        "customer": "Cliente",
+        "phone": "Telefone",
+        "platform": "Plataforma",
+        "spent": "Gasto elegível",
+        "updatedAt": "Última atualização",
+        "expiresAt": "Validade dos selos"
+      },
+      "columns": {
+        "date": "Data",
+        "type": "Movimento",
+        "source": "Origem",
+        "stamps": "Selos",
+        "points": "Pontos",
+        "rewards": "Recompensas"
+      },
+      "types": {
+        "earnOnline": "Selo — cardápio online",
+        "earnPos": "Selo — PDV",
+        "redeemOnline": "Resgate — cardápio online",
+        "redeemPos": "Resgate — PDV",
+        "manual": "Selo manual",
+        "reversal": "Estorno",
+        "backfill": "Ajuste",
+        "other": "Movimento"
+      }
+    },
+    "lastOrders": {
+      "title": "Últimos pedidos",
+      "none": "Nenhum pedido encontrado",
+      "loadError": "Não foi possível carregar os pedidos do cliente",
+      "columns": {
+        "order": "Pedido",
+        "channel": "Origem",
+        "items": "Itens",
+        "payment": "Pagamento",
+        "total": "Total",
+        "status": "Status"
+      },
+      "channel": {
+        "pos": "PDV",
+        "table": "Mesa",
+        "online": "Cardápio online"
+      },
+      "status": {
+        "completed": "Concluída",
+        "cancelled": "Cancelada",
+        "pending": "Pendente",
+        "accepted": "Aceito",
+        "rejected": "Recusado"
+      }
+    },
+    "toast": {
+      "stampAdded": "Selo adicionado com sucesso!",
+      "walletIssued": "Cartão Wallet emitido!"
+    }
   },
   "billing": {
     "title": "Assinatura",
@@ -1699,6 +1797,14 @@
       "testError": "Falha ao testar as credenciais Wallet.",
       "appleProvider": "Apple Wallet",
       "googleProvider": "Google Wallet"
+    },
+    "card": {
+      "expiresAt": "Selos expiram em: {{date}}",
+      "expired": "Selos expirados",
+      "noCard": "Cliente ainda não possui cartão de fidelidade",
+      "noCardShort": "Sem cartão",
+      "noExpiry": "Sem expiração",
+      "walletDisabled": "Carteira não está ativada para esta loja."
     }
   }
 }

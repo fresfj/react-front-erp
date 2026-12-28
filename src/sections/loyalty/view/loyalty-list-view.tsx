@@ -25,10 +25,10 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
-import LinearProgress from '@mui/material/LinearProgress';
 import TableContainer from '@mui/material/TableContainer';
 
 import { paths } from 'src/routes/paths';
+import { RouterLink } from 'src/routes/components';
 
 import { useBoolean } from 'src/hooks/use-boolean';
 
@@ -39,6 +39,7 @@ import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { getEnterprise } from 'src/api/firestore/platform';
+import { listCustomers, normalizeCustomerPhone } from 'src/api/firestore/customers';
 import {
   listLoyaltyCards,
   listWalletCampaigns,
@@ -64,6 +65,8 @@ import {
   TableHeadCustom,
   TablePaginationCustom,
 } from 'src/components/table';
+
+import { CustomerLoyaltyCell } from 'src/sections/customer/customer-loyalty-cell';
 
 import { useAuthContext } from 'src/auth/hooks';
 
@@ -153,6 +156,8 @@ export function LoyaltyListView() {
 
   const [loading, setLoading] = useState(true);
   const [cards, setCards] = useState<LoyaltyCard[]>([]);
+  const [customerIdByPhone, setCustomerIdByPhone] = useState<Record<string, string>>({});
+  const [customerNameByPhone, setCustomerNameByPhone] = useState<Record<string, string>>({});
   const [campaigns, setCampaigns] = useState<WalletCampaignRecord[]>([]);
   const [stampsGoal, setStampsGoal] = useState(10);
   const [searchQuery, setSearchQuery] = useState('');
@@ -167,7 +172,7 @@ export function LoyaltyListView() {
     () => [
       { id: 'customerName', label: t('loyalty.columns.customer'), minWidth: 200, hideable: false },
       { id: 'cardCode', label: t('loyalty.columns.cardCode'), width: 140 },
-      { id: 'stampsCount', label: t('loyalty.columns.stamps'), width: 160 },
+      { id: 'stampsCount', label: t('loyalty.columns.stamps'), width: 190 },
       { id: 'pointsBalance', label: t('loyalty.columns.points'), width: 110, align: 'right' },
       { id: 'rewardsAvailable', label: t('loyalty.columns.rewards'), width: 170 },
       { id: 'wallet', label: t('loyalty.columns.wallet'), width: 170 },
@@ -193,25 +198,44 @@ export function LoyaltyListView() {
     if (!enterpriseId) {
       setCards([]);
       setCampaigns([]);
+      setCustomerIdByPhone({});
+      setCustomerNameByPhone({});
       setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const [loadedCards, loadedCampaigns, enterprise] = await Promise.all([
+      const [loadedCards, loadedCampaigns, enterprise, customers] = await Promise.all([
         listLoyaltyCards(enterpriseId),
         listWalletCampaigns(enterpriseId).catch(() => []),
         getEnterprise(enterpriseId).catch(() => null),
+        listCustomers(enterpriseId).catch(() => []),
       ]);
       setCards(loadedCards);
       setCampaigns(loadedCampaigns);
+      setCustomerIdByPhone(
+        customers.reduce<Record<string, string>>((acc, customer) => {
+          const phone = normalizeCustomerPhone(customer.phone);
+          if (phone.length >= 10 && !acc[phone]) acc[phone] = customer.id;
+          return acc;
+        }, {})
+      );
+      setCustomerNameByPhone(
+        customers.reduce<Record<string, string>>((acc, customer) => {
+          const phone = normalizeCustomerPhone(customer.phone);
+          if (phone.length >= 10 && customer.name && !acc[phone]) acc[phone] = customer.name;
+          return acc;
+        }, {})
+      );
       const goal = Number(enterprise?.onlineStore?.loyalty?.stampsGoal);
       setStampsGoal(Number.isFinite(goal) && goal >= 2 ? Math.floor(goal) : 10);
     } catch (error) {
       console.error(error);
       toast.error(getFirebaseErrorMessage(error, t('loyalty.loadError')));
       setCards([]);
+      setCustomerIdByPhone({});
+      setCustomerNameByPhone({});
     } finally {
       setLoading(false);
     }
@@ -318,8 +342,20 @@ export function LoyaltyListView() {
     [t]
   );
 
+  const resolvedCards = useMemo(
+    () =>
+      cards.map((card) => ({
+        ...card,
+        customerName:
+          card.customerName ||
+          customerNameByPhone[normalizeCustomerPhone(card.phoneDigits)] ||
+          undefined,
+      })),
+    [cards, customerNameByPhone]
+  );
+
   const dataFiltered = useMemo(() => {
-    let rows = [...cards];
+    let rows = [...resolvedCards];
 
     const comparator = getComparator(table.order, table.orderBy) as (
       a: Record<string, unknown>,
@@ -384,7 +420,7 @@ export function LoyaltyListView() {
     }
 
     return rows;
-  }, [cards, currentTab, searchQuery, stampsGoal, table.order, table.orderBy, walletFilters]);
+  }, [resolvedCards, currentTab, searchQuery, stampsGoal, table.order, table.orderBy, walletFilters]);
 
   const visibleHeadLabel = useMemo(
     () => tableHead.filter((col) => visibleColumns[col.id] !== false),
@@ -645,11 +681,8 @@ export function LoyaltyListView() {
                             table.page * table.rowsPerPage + table.rowsPerPage
                           )
                           .map((row) => {
-                            const stampPct = Math.min(
-                              100,
-                              Math.round((row.stampsCount / Math.max(1, stampsGoal)) * 100)
-                            );
                             const lastDate = row.lastUpdatedAt || row.updatedAt || row.createdAt;
+                            const customerId = customerIdByPhone[normalizeCustomerPhone(row.phoneDigits)];
                             const hasApple = Boolean(
                               row.appleWalletIssuedAt || row.appleSerialNumber
                             );
@@ -662,9 +695,21 @@ export function LoyaltyListView() {
                                 {visibleColumns.customerName !== false && (
                                   <TableCell>
                                     <Stack spacing={0.25}>
-                                      <Typography variant="subtitle2" noWrap>
-                                        {row.customerName || t('loyalty.badges.unnamedCustomer')}
-                                      </Typography>
+                                      {customerId ? (
+                                        <Typography
+                                          component={RouterLink}
+                                          href={paths.dashboard.customers.edit(customerId)}
+                                          variant="subtitle2"
+                                          noWrap
+                                          sx={{ color: 'inherit', textDecoration: 'none' }}
+                                        >
+                                          {row.customerName || t('loyalty.badges.unnamedCustomer')}
+                                        </Typography>
+                                      ) : (
+                                        <Typography variant="subtitle2" noWrap>
+                                          {row.customerName || t('loyalty.badges.unnamedCustomer')}
+                                        </Typography>
+                                      )}
                                       <Typography variant="caption" color="text.secondary" noWrap>
                                         {formatPhone(row.phoneDigits)}
                                       </Typography>
@@ -685,19 +730,7 @@ export function LoyaltyListView() {
 
                                 {visibleColumns.stampsCount !== false && (
                                   <TableCell>
-                                    <Stack spacing={0.5} sx={{ minWidth: 110 }}>
-                                      <Typography variant="body2" fontWeight={600}>
-                                        {row.stampsCount} / {stampsGoal}
-                                      </Typography>
-                                      <LinearProgress
-                                        variant="determinate"
-                                        value={stampPct}
-                                        color={
-                                          isNearReward(row, stampsGoal) ? 'warning' : 'primary'
-                                        }
-                                        sx={{ height: 6, borderRadius: 1 }}
-                                      />
-                                    </Stack>
+                                    <CustomerLoyaltyCell card={row} stampsGoal={stampsGoal} />
                                   </TableCell>
                                 )}
 

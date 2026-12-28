@@ -1,4 +1,5 @@
 import type { Customer } from 'src/api/firestore/customers';
+import type { LoyaltyCard } from 'src/api/firestore/loyalty';
 
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
@@ -15,12 +16,17 @@ import IconButton from '@mui/material/IconButton';
 
 import { useBoolean } from 'src/hooks/use-boolean';
 
+import { formatPhoneBr } from 'src/utils/br-docs';
 import { fCurrency } from 'src/utils/format-number';
+
+import { normalizeCustomerPhone } from 'src/api/firestore/customers';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 import { usePopover, CustomPopover } from 'src/components/custom-popover';
+
+import { CustomerLoyaltyCell } from './customer-loyalty-cell';
 
 // ----------------------------------------------------------------------
 
@@ -31,6 +37,11 @@ type Props = {
   onSelectRow: () => void;
   onDeleteRow: () => void;
   onSettleDebt: () => void;
+  onAddStamp: () => void;
+  onIssueWallet: () => void;
+  card: LoyaltyCard | null;
+  stampsGoal: number;
+  walletPassEnabled: boolean;
   visibleColumns?: Record<string, boolean>;
 };
 
@@ -41,6 +52,11 @@ export function CustomerTableRow({
   onSelectRow,
   onDeleteRow,
   onSettleDebt,
+  onAddStamp,
+  onIssueWallet,
+  card,
+  stampsGoal,
+  walletPassEnabled,
   visibleColumns,
 }: Props) {
   const confirm = useBoolean();
@@ -48,6 +64,7 @@ export function CustomerTableRow({
 
   const isVisible = (colId: string) => visibleColumns?.[colId] !== false;
   const hasDebt = (row.currentDebt || 0) > 0;
+  const hasPhone = Boolean(row.phone);
 
   return (
     <>
@@ -92,7 +109,13 @@ export function CustomerTableRow({
 
         {isVisible('phone') && (
           <TableCell sx={{ whiteSpace: 'nowrap' }}>
-            {row.phone || '—'}
+            {row.phone ? formatPhoneBr(normalizeCustomerPhone(row.phone)) : '—'}
+          </TableCell>
+        )}
+
+        {isVisible('stamps') && (
+          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+            <CustomerLoyaltyCell card={card} stampsGoal={stampsGoal} />
           </TableCell>
         )}
 
@@ -152,6 +175,32 @@ export function CustomerTableRow({
             >
               <Iconify icon="solar:dollar-minimalistic-bold" />
               Quitar Débito
+            </MenuItem>
+          )}
+
+          {hasPhone && (
+            <MenuItem
+              onClick={() => {
+                popover.onClose();
+                onAddStamp();
+              }}
+              sx={{ color: 'success.main', display: 'flex', alignItems: 'center', gap: 1 }}
+            >
+              <Iconify icon="solar:sticker-bold-duotone" sx={{ mr: 1 }} />
+              Adicionar Selo
+            </MenuItem>
+          )}
+
+          {hasPhone && walletPassEnabled && (
+            <MenuItem
+              onClick={() => {
+                popover.onClose();
+                onIssueWallet();
+              }}
+              sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
+            >
+              <Iconify icon="solar:wallet-bold-duotone" sx={{ mr: 1 }} />
+              Emitir Cartão Wallet
             </MenuItem>
           )}
 

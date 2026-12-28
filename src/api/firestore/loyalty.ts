@@ -1,5 +1,5 @@
 import { httpsCallable } from 'firebase/functions';
-import { query, getDocs, orderBy } from 'firebase/firestore';
+import { doc, query, where, getDoc, getDocs, orderBy } from 'firebase/firestore';
 
 import { FUNCTIONS } from 'src/lib/firebase';
 
@@ -9,6 +9,7 @@ import {
 } from 'src/sections/public-store/public-customer-phone-auth';
 
 import { enterpriseCollection } from './paths';
+import { normalizeCustomerPhone } from './customers';
 
 import type { OnlineStoreLoyaltyConfig } from './platform';
 
@@ -32,6 +33,7 @@ export type LoyaltyCard = {
   appleWalletIssuedAt?: string | null;
   googleObjectId?: string;
   googleWalletIssuedAt?: string | null;
+  stampsExpiresAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -39,8 +41,8 @@ export type LoyaltyCard = {
 export type LoyaltyLedgerEntry = {
   id: string;
   phoneDigits: string;
-  type: 'earn_online' | 'earn_pos' | 'redeem_online' | 'redeem_pos' | 'reversal' | 'backfill';
-  sourceType?: 'online_order' | 'pos_sale' | 'manual';
+  type: string;
+  sourceType?: string;
   sourceId?: string;
   stampsDelta: number;
   pointsDelta: number;
@@ -295,6 +297,7 @@ function mapLoyaltyCard(id: string, data: Record<string, unknown>): LoyaltyCard 
     appleWalletIssuedAt: optStr(data.appleWalletIssuedAt),
     googleObjectId: optStr(data.googleObjectId),
     googleWalletIssuedAt: optStr(data.googleWalletIssuedAt),
+    stampsExpiresAt: optStr(data.stampsExpiresAt),
     createdAt: optStr(data.createdAt),
     updatedAt: optStr(data.updatedAt),
   };
@@ -335,4 +338,99 @@ export async function listWalletCampaigns(
   return snap.docs
     .filter((d) => d.id !== '_cooldown')
     .map((d) => mapWalletCampaign(d.id, d.data() as Record<string, unknown>));
+}
+
+// ----------------------------------------------------------------------
+// ERP dashboard helpers (read a single customer's loyalty card)
+// ----------------------------------------------------------------------
+
+export async function getLoyaltyCard(
+  enterpriseId: string,
+  phoneDigits: string
+): Promise<LoyaltyCard | null> {
+  const clean = normalizeCustomerPhone(phoneDigits);
+  if (!clean) return null;
+  const snap = await getDoc(doc(enterpriseCollection(enterpriseId, 'loyaltyCards'), clean));
+  if (!snap.exists()) return null;
+  return mapLoyaltyCard(snap.id, snap.data() as Record<string, unknown>);
+}
+
+function mapLoyaltyLedger(id: string, data: Record<string, unknown>): LoyaltyLedgerEntry {
+  return {
+    id,
+    phoneDigits: String(data.phoneDigits ?? ''),
+    type: String(data.type ?? ''),
+    sourceType: optStr(data.sourceType),
+    sourceId: optStr(data.sourceId),
+    stampsDelta: Number(data.stampsDelta) || 0,
+    pointsDelta: Number(data.pointsDelta) || 0,
+    rewardsDelta: Number(data.rewardsDelta) || 0,
+    orderTotal: data.orderTotal == null ? undefined : Number(data.orderTotal) || 0,
+    actorUid: optStr(data.actorUid),
+    createdAt: String(data.createdAt ?? ''),
+  };
+}
+
+export async function listLoyaltyLedgerForPhone(
+  enterpriseId: string,
+  phoneDigits: string
+): Promise<LoyaltyLedgerEntry[]> {
+  const clean = normalizeCustomerPhone(phoneDigits);
+  if (!clean) return [];
+  const snap = await getDocs(
+    query(enterpriseCollection(enterpriseId, 'loyaltyLedger'), where('phoneDigits', '==', clean))
+  );
+  return snap.docs
+    .map((d) => mapLoyaltyLedger(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+// ----------------------------------------------------------------------
+// ERP / POS Callables (manual stamp add)
+// ----------------------------------------------------------------------
+
+export type AddLoyaltyStampInput = {
+  enterpriseId: string;
+  phoneDigits: string;
+  customerName?: string;
+};
+
+export type AddLoyaltyStampResponse = {
+  ok: boolean;
+  card: LoyaltyCard | null;
+  alertMessage: string;
+  alreadyProcessed?: boolean;
+};
+
+export function addLoyaltyStampCf(input: AddLoyaltyStampInput): Promise<AddLoyaltyStampResponse> {
+  return callErpAction<typeof input, AddLoyaltyStampResponse>('addLoyaltyStamp', input);
+}
+
+// ----------------------------------------------------------------------
+// ERP dashboard: issue a Wallet pass for a customer of this enterprise
+// ----------------------------------------------------------------------
+
+export type IssueWalletPassForEnterpriseInput = {
+  enterpriseId: string;
+  phoneDigits: string;
+  customerName?: string;
+  platform: 'apple' | 'google';
+};
+
+export type IssueWalletPassForEnterpriseResponse = {
+  ok: boolean;
+  platform: 'apple' | 'google';
+  downloadUrl?: string;
+  saveUrl?: string;
+  expiresInSeconds?: number;
+  card: LoyaltyCard | null;
+};
+
+export function issueCustomerWalletPassForEnterpriseCf(
+  input: IssueWalletPassForEnterpriseInput
+): Promise<IssueWalletPassForEnterpriseResponse> {
+  return callErpAction<
+    typeof input,
+    IssueWalletPassForEnterpriseResponse
+  >('issueCustomerWalletPassForEnterprise', input);
 }

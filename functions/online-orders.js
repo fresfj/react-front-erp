@@ -46,6 +46,11 @@ function roundMoney(n) {
   return Math.round(Number(n || 0) * 100) / 100;
 }
 
+function optStr(val) {
+  if (val == null || val === '') return undefined;
+  return String(val);
+}
+
 function normalizeAreaTextServer(value) {
   return String(value ?? '')
     .normalize('NFD')
@@ -427,6 +432,90 @@ async function resolveOnlineOrderLoyaltyRedemption({
     alertMessage: redeemResult.alertMessage || '',
     phoneDigits: orderPhoneDigits,
   };
+}
+
+function normalizeCustomerPhone(value) {
+  return normalizeBrPhoneDigits(value) || String(value || '').replace(/\D/g, '');
+}
+
+async function findCustomerDocByPhone(firestore, enterpriseId, phoneDigits) {
+  const customersRef = firestore.collection(`enterprises/${enterpriseId}/customers`);
+  const exactSnap = await customersRef.where('phone', '==', phoneDigits).limit(1).get();
+  if (!exactSnap.empty) return exactSnap.docs[0];
+
+  const allSnap = await customersRef.get();
+  return (
+    allSnap.docs.find((docSnap) => normalizeCustomerPhone(docSnap.data()?.phone) === phoneDigits) ||
+    null
+  );
+}
+
+async function findOrCreateCustomerFromOrder(firestore, enterpriseId, order) {
+  const phoneDigits = normalizeCustomerPhone(order.customerPhoneDigits || order.customerPhone);
+  if (!phoneDigits || phoneDigits.length < 10) {
+    return { customerId: null, created: false, reason: 'invalid_phone' };
+  }
+
+  const existing = await findCustomerDocByPhone(firestore, enterpriseId, phoneDigits);
+  if (existing) {
+    const existingData = existing.data() || {};
+    const existingPhone = normalizeCustomerPhone(existingData.phone);
+    const missingAddress = !(
+      existingData.zipCode ||
+      existingData.address ||
+      existingData.addressNumber ||
+      existingData.neighborhood ||
+      existingData.city
+    );
+    if (missingAddress || existingPhone.length < 10) {
+      const patch = {
+        phone: existingPhone.length >= 10 ? undefined : phoneDigits,
+        zipCode: String(order.customerAddressFields?.cep || '').replace(/\D/g, '') || undefined,
+        address:
+          String(order.customerAddressFields?.street || order.customerAddress || '').trim() ||
+          undefined,
+        addressNumber: String(order.customerAddressFields?.number || '').trim() || undefined,
+        complement: String(order.customerAddressFields?.complement || '').trim() || undefined,
+        neighborhood: String(order.customerAddressFields?.neighborhood || '').trim() || undefined,
+        city: String(order.customerAddressFields?.city || '').trim() || undefined,
+        state: String(order.customerAddressFields?.state || '').trim() || undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      Object.keys(patch).forEach((k) => {
+        if (patch[k] === null || patch[k] === undefined || patch[k] === '') delete patch[k];
+      });
+      if (Object.keys(patch).length > 1) {
+        await existing.ref.update(patch);
+      }
+    }
+    return { customerId: existing.id, created: false, reason: 'existing' };
+  }
+
+  const timestamp = new Date().toISOString();
+  const customerRef = firestore.collection(`enterprises/${enterpriseId}/customers`).doc();
+  const customerPayload = {
+    name: String(order.customerName || '').trim() || 'Cliente',
+    phone: phoneDigits,
+    zipCode: String(order.customerAddressFields?.cep || ''),
+    address: String(order.customerAddressFields?.street || order.customerAddress || '').trim() || undefined,
+    addressNumber: String(order.customerAddressFields?.number || '').trim() || undefined,
+    complement: String(order.customerAddressFields?.complement || '').trim() || undefined,
+    neighborhood: String(order.customerAddressFields?.neighborhood || '').trim() || undefined,
+    city: String(order.customerAddressFields?.city || '').trim() || undefined,
+    state: String(order.customerAddressFields?.state || '').trim() || undefined,
+    creditLimit: 0,
+    currentDebt: 0,
+    notes: undefined,
+    active: true,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+  Object.keys(customerPayload).forEach((k) => {
+    if (customerPayload[k] === null || customerPayload[k] === undefined) delete customerPayload[k];
+  });
+
+  await customerRef.set(customerPayload);
+  return { customerId: customerRef.id, created: true, reason: 'created' };
 }
 
 async function rollbackOnlineOrderLoyaltyRedemption({
@@ -1506,6 +1595,16 @@ async function placeOnlineOrderInternal(data, options = {}) {
     });
   }
 
+  // Cliente do cardápio entra no cadastro assim que o pedido é feito.
+  try {
+    const customerResult = await findOrCreateCustomerFromOrder(db(), ctx.enterpriseId, docData);
+    if (customerResult.customerId) {
+      await ref.update({ customerId: customerResult.customerId, updatedAt: timestamp });
+    }
+  } catch (custErr) {
+    console.warn('findOrCreateCustomerFromOrder skipped:', custErr?.message || custErr);
+  }
+
   // Incremento não-bloqueante da telemetria diária da vitrine (ordersPlaced + products.*.orders)
   try {
     await recordOrderPlacedTelemetry(db(), ctx.enterpriseId, validatedItems);
@@ -1709,6 +1808,13 @@ exports.acceptOnlineOrder = onCall(async (request) => {
   }
 
   const timestamp = nowIso();
+  let linkedCustomerId = order.customerId ? String(order.customerId) : '';
+  try {
+    const customerResult = await findOrCreateCustomerFromOrder(db(), enterpriseId, order);
+    if (customerResult.customerId) linkedCustomerId = customerResult.customerId;
+  } catch (custErr) {
+    console.warn('findOrCreateCustomerFromOrder skipped:', custErr?.message || custErr);
+  }
   const saleRef = db().collection(`enterprises/${enterpriseId}/sales`).doc();
   const saleCode = generateSaleCode();
   const items = Array.isArray(order.items) ? order.items : [];
@@ -1777,6 +1883,7 @@ exports.acceptOnlineOrder = onCall(async (request) => {
 
   batch.set(saleRef, {
     code: saleCode,
+    ...(linkedCustomerId ? { customerId: linkedCustomerId } : {}),
     customerName: order.customerName,
     customerPhone: order.customerPhone,
     customerAddress: order.customerAddress || null,
@@ -1827,6 +1934,9 @@ exports.acceptOnlineOrder = onCall(async (request) => {
     acceptUpdate.paymentStatus = 'confirmed';
     acceptUpdate.pixConfirmedAt = timestamp;
     acceptUpdate.pixConfirmedByUid = request.auth.uid;
+  }
+  if (linkedCustomerId) {
+    acceptUpdate.customerId = linkedCustomerId;
   }
   batch.update(orderRef, acceptUpdate);
 
@@ -2580,3 +2690,167 @@ exports.publicStoreShareMeta = onRequest({ cors: true }, async (req, res) => {
     res.status(500).send('Internal error');
   }
 });
+
+/**
+ * Backfill: registra clientes a partir de vendas e pedidos online existentes.
+ * Para cada telefone único em `sales` (e `onlineOrders` sem venda vinculada),
+ * cria um documento em `customers` quando ainda não existir e preenche `customerId`
+ * nas vendas correspondentes. Apenas admin/gestor da empresa.
+ */
+exports.backfillCustomersFromSales = onCall(
+  { maxInstances: 2, memory: '256MiB', concurrency: 1 },
+  async (request) => {
+    const enterpriseId = String(request.data?.enterpriseId || '').trim();
+    if (!enterpriseId) {
+      throw new HttpsError('invalid-argument', 'enterpriseId is required');
+    }
+    assertTenantAdminOrGestor(request, enterpriseId);
+
+    const firestore = db();
+    const nowIso = new Date().toISOString();
+
+    // 1. Vendas com telefone de cliente
+    const salesSnap = await firestore
+      .collection(`enterprises/${enterpriseId}/sales`)
+      .get();
+    const sales = salesSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+
+    // 2. Pedidos online (para clientes que ainda não viraram venda)
+    const ordersSnap = await firestore
+      .collection(`enterprises/${enterpriseId}/onlineOrders`)
+      .get();
+    const orders = ordersSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+
+    // Agrupar por telefone normalizado
+    const byPhone = new Map();
+    const addEntry = (type, id, entry) => {
+      const phone = normalizeCustomerPhone(entry.customerPhoneDigits || entry.customerPhone);
+      if (!phone || phone.length < 10) return;
+      const name = String(entry.customerName || '').trim() || 'Cliente';
+      if (!byPhone.has(phone)) {
+        byPhone.set(phone, {
+          phone,
+          name,
+          sales: [],
+          orders: [],
+          address: entry.customerAddressFields || entry.customerAddress || undefined,
+        });
+      }
+      const group = byPhone.get(phone);
+      if (type === 'sale') group.sales.push({ id, ...entry });
+      else group.orders.push({ id, ...entry });
+      if (entry.customerAddressFields && typeof entry.customerAddressFields === 'object') {
+        group.address = entry.customerAddressFields;
+      }
+    };
+
+    sales.forEach((s) => addEntry('sale', s.id, s));
+    orders.forEach((o) => addEntry('order', o.id, o));
+
+    const customerRefBase = firestore.collection(`enterprises/${enterpriseId}/customers`);
+    let customersCreated = 0;
+    let salesUpdated = 0;
+
+    // Processar cada grupo sequencialmente para evitar conflitos de escrita
+    for (const [phone, group] of byPhone) {
+      // Verificar se já existe customer com este telefone (dígitos ou máscara antiga)
+      const existingDoc = await findCustomerDocByPhone(firestore, enterpriseId, phone);
+
+      let customerId;
+      if (existingDoc) {
+        customerId = existingDoc.id;
+        // Atualizar nome/endereço se estiverem faltando
+        const existingData = existingDoc.data() || {};
+        const addr = group.address || {};
+        const addrFields =
+          typeof addr === 'object' && addr !== null
+            ? addr
+            : { street: String(addr || '') };
+        const missingAddress = !(
+          existingData.zipCode ||
+          existingData.address ||
+          existingData.addressNumber ||
+          existingData.neighborhood ||
+          existingData.city
+        );
+        const existingPhone = normalizeCustomerPhone(existingData.phone);
+        const needUpdate =
+          (!existingData.name && group.name) ||
+          (missingAddress && group.address) ||
+          existingPhone.length < 10;
+        if (needUpdate) {
+          await existingDoc.ref.update({
+            name: existingData.name || group.name,
+            phone: existingPhone.length >= 10 ? existingData.phone : phone,
+            ...(missingAddress
+              ? {
+                  zipCode: optStr(addrFields.cep || addrFields.zipCode) || undefined,
+                  address: optStr(addrFields.street) || undefined,
+                  addressNumber: optStr(addrFields.number) || undefined,
+                  complement: optStr(addrFields.complement) || undefined,
+                  neighborhood: optStr(addrFields.neighborhood) || undefined,
+                  city: optStr(addrFields.city) || undefined,
+                  state: optStr(addrFields.state) || undefined,
+                }
+              : {}),
+            updatedAt: nowIso,
+          });
+        }
+      } else {
+        const addr = group.address || {};
+        const addrFields =
+          typeof addr === 'object' && addr !== null
+            ? addr
+            : { street: String(addr || ''), number: '', complement: '', neighborhood: '', city: '', state: '', zipCode: '' };
+        const customerRef = customerRefBase.doc();
+        await customerRef.set({
+          name: group.name,
+          phone,
+          zipCode: optStr(addrFields.cep || addrFields.zipCode) || undefined,
+          address: optStr(addrFields.street) || undefined,
+          addressNumber: optStr(addrFields.number) || undefined,
+          complement: optStr(addrFields.complement) || undefined,
+          neighborhood: optStr(addrFields.neighborhood) || undefined,
+          city: optStr(addrFields.city) || undefined,
+          state: optStr(addrFields.state) || undefined,
+          creditLimit: 0,
+          currentDebt: 0,
+          active: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        customerId = customerRef.id;
+        customersCreated += 1;
+      }
+
+      // Atualizar vendas deste grupo com customerId
+      const batch = firestore.batch();
+      let batchCount = 0;
+      for (const sale of group.sales) {
+        if (sale.customerId) continue;
+        batch.update(firestore.doc(`enterprises/${enterpriseId}/sales/${sale.id}`), {
+          customerId,
+          updatedAt: nowIso,
+        });
+        batchCount += 1;
+        if (batchCount >= 500) {
+          await batch.commit();
+          salesUpdated += batchCount;
+          batchCount = 0;
+        }
+      }
+      if (batchCount > 0) {
+        await batch.commit();
+        salesUpdated += batchCount;
+      }
+    }
+
+    return {
+      ok: true,
+      enterpriseId,
+      customersCreated,
+      salesUpdated,
+      totalPhones: byPhone.size,
+    };
+  }
+);

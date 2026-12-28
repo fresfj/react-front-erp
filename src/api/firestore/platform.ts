@@ -55,6 +55,8 @@ export type OnlineStoreLoyaltyConfig = {
   walletPassEnabled?: boolean;
   walletCardColor?: string;
   walletProximityMessage?: string;
+  /** Após quantos dias os selos acumulados expiram (default 365). */
+  stampsExpirationDays?: number;
 };
 
 export type OnlineStoreConfig = {
@@ -308,6 +310,10 @@ function mapLoyaltyConfig(raw: unknown): OnlineStoreLoyaltyConfig | undefined {
     walletPassEnabled: r.walletPassEnabled !== false,
     walletCardColor: optStr(r.walletCardColor),
     walletProximityMessage: optStr(r.walletProximityMessage),
+    stampsExpirationDays:
+      typeof r.stampsExpirationDays === 'number' && Number.isFinite(r.stampsExpirationDays)
+        ? Math.max(1, Math.round(r.stampsExpirationDays))
+        : undefined,
   };
 }
 

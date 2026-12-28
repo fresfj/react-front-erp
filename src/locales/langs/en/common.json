@@ -392,7 +392,105 @@
     "customerInfo": "Customer",
     "delivery": "Delivery",
     "payment_methods": "Payment methods",
-    "selectOrCreate": "Link or create customer"
+    "selectOrCreate": "Link or create customer",
+    "columns": {
+      "stamps": "Stamps",
+      "lastOrders": "Last orders"
+    },
+    "actions": {
+      "addStamp": "Add stamp",
+      "issueWalletPass": "Issue Wallet card"
+    },
+    "dialogs": {
+      "addStamp": {
+        "description": "Adds 1 stamp to the customer loyalty card."
+      },
+      "walletIssue": {
+        "title": "Issue Wallet Card",
+        "button": "Issue Card"
+      }
+    },
+    "tabs": {
+      "details": "Details",
+      "lastOrders": "Last orders",
+      "loyalty": "Loyalty"
+    },
+    "loyalty": {
+      "loadError": "Could not load the customer loyalty card",
+      "phoneRequired": "Add a phone number on the customer record to view the loyalty card.",
+      "stampError": "Could not add the stamp.",
+      "walletError": "Could not issue the Wallet card.",
+      "cardTitle": "Loyalty card",
+      "cardSubtitle": "Code {{code}}",
+      "viewAll": "View all cards",
+      "historyTitle": "Stamp history",
+      "cancel": "Cancel",
+      "analytics": {
+        "stamps": "Stamps",
+        "cycles": "{{count}} completed cycles",
+        "points": "Points",
+        "orders": "{{count}} eligible orders",
+        "rewards": "Rewards",
+        "redeemed": "{{count}} redeemed",
+        "wallet": "Wallet",
+        "walletIssued": "Issued"
+      },
+      "fields": {
+        "customer": "Customer",
+        "phone": "Phone",
+        "platform": "Platform",
+        "spent": "Eligible spend",
+        "updatedAt": "Last updated",
+        "expiresAt": "Stamps expiry"
+      },
+      "columns": {
+        "date": "Date",
+        "type": "Entry",
+        "source": "Source",
+        "stamps": "Stamps",
+        "points": "Points",
+        "rewards": "Rewards"
+      },
+      "types": {
+        "earnOnline": "Stamp — online menu",
+        "earnPos": "Stamp — POS",
+        "redeemOnline": "Redeem — online menu",
+        "redeemPos": "Redeem — POS",
+        "manual": "Manual stamp",
+        "reversal": "Reversal",
+        "backfill": "Adjustment",
+        "other": "Entry"
+      }
+    },
+    "lastOrders": {
+      "title": "Last orders",
+      "none": "No orders found",
+      "loadError": "Could not load the customer orders",
+      "columns": {
+        "order": "Order",
+        "channel": "Channel",
+        "items": "Items",
+        "payment": "Payment",
+        "total": "Total",
+        "status": "Status"
+      },
+      "channel": {
+        "pos": "POS",
+        "table": "Table",
+        "online": "Online menu"
+      },
+      "status": {
+        "completed": "Completed",
+        "cancelled": "Cancelled",
+        "pending": "Pending",
+        "accepted": "Accepted",
+        "rejected": "Rejected"
+      }
+    },
+    "toast": {
+      "stampAdded": "Stamp added successfully!",
+      "walletIssued": "Wallet card issued!"
+    }
   },
   "billing": {
     "title": "Subscription",
@@ -1699,6 +1797,14 @@
       "testError": "Failed to test Wallet credentials.",
       "appleProvider": "Apple Wallet",
       "googleProvider": "Google Wallet"
+    },
+    "card": {
+      "expiresAt": "Stamps expire on: {{date}}",
+      "expired": "Stamps expired",
+      "noCard": "Customer doesn't have a loyalty card yet",
+      "noCardShort": "No card",
+      "noExpiry": "No expiry",
+      "walletDisabled": "Wallet is not enabled for this store."
     }
   }
 }

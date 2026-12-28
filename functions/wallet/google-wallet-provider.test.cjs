@@ -88,6 +88,20 @@ test('buildGoogleLoyaltyClassPayload omits geofence and invalid logo when absent
   );
 });
 
+test('buildGoogleLoyaltyClassPayload uses the public storefront origin', () => {
+  const payload = buildGoogleLoyaltyClassPayload({
+    issuerId: '3388000000012345678',
+    enterpriseId: 'ent-3',
+    store: { slug: 'desenvolvimento-inteligente-ltda', storeName: 'DS3I' },
+    baseUrl: 'https://app.ds3i.com.br',
+  });
+
+  assert.equal(
+    payload.linksModuleData?.uris?.[0]?.uri,
+    'https://app.ds3i.com.br/p/desenvolvimento-inteligente-ltda?utm_source=google_wallet'
+  );
+});
+
 test('buildGoogleLoyaltyObjectPayload formats stamps, points, rewards, QR barcode and text modules', () => {
   const objPoints = buildGoogleLoyaltyObjectPayload({
     issuerId: '3388000000012345678',

@@ -30,7 +30,9 @@ import { useTranslate } from 'src/locales';
 import {
   createCustomer,
   updateCustomer,
+  toPhoneInputValue,
   deactivateCustomer,
+  normalizeCustomerPhone,
 } from 'src/api/firestore/customers';
 
 import { toast } from 'src/components/snackbar';
@@ -90,7 +92,7 @@ export function CustomerForm({ currentCustomer }: Props) {
     () => ({
       name: currentCustomer?.name || '',
       document: formatCpfCnpj(currentCustomer?.document || ''),
-      phone: currentCustomer?.phone || '',
+      phone: toPhoneInputValue(currentCustomer?.phone),
       email: currentCustomer?.email || '',
       zipCode: formatCep(currentCustomer?.zipCode || ''),
       address: currentCustomer?.address || '',
@@ -192,7 +194,7 @@ export function CustomerForm({ currentCustomer }: Props) {
       const payload = {
         name: data.name.trim(),
         document: digitsOnly(data.document) || undefined,
-        phone: digitsOnly(data.phone) || data.phone?.trim() || undefined,
+        phone: normalizeCustomerPhone(data.phone) || undefined,
         email: data.email?.trim() || undefined,
         zipCode: digitsOnly(data.zipCode) || undefined,
         address: data.address?.trim() || undefined,

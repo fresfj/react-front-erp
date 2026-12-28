@@ -1947,6 +1947,7 @@ exports.listPublicOrdersByPhone = onlineOrders.listPublicOrdersByPhone;
 exports.getPublicOrderStatus = onlineOrders.getPublicOrderStatus;
 exports.updateOnlineOrderStatus = onlineOrders.updateOnlineOrderStatus;
 exports.publicStoreShareMeta = onlineOrders.publicStoreShareMeta;
+exports.backfillCustomersFromSales = onlineOrders.backfillCustomersFromSales;
 exports.aiGatewayHttp = aiGateway.aiGatewayHttp;
 exports.walletGatewayHttp = walletGateway.walletGatewayHttp;
 

@@ -1,10 +1,13 @@
 const { loadPlatformWalletSecrets } = require('./wallet-secrets');
 const { pushApplePassUpdatesForCard } = require('./apple-wallet-provider');
 const {
+  buildGoogleLoyaltyClassPayload,
   buildGoogleLoyaltyObjectPayload,
+  upsertGoogleLoyaltyClass,
   upsertGoogleLoyaltyObject,
   sendGoogleWalletMessage,
 } = require('./google-wallet-provider');
+const { resolveStorefrontBaseUrl } = require('./storefront-url');
 const onlineOrders = require('../online-orders');
 
 // ----------------------------------------------------------------------
@@ -41,6 +44,7 @@ async function syncCustomerWalletPasses({
     const loadSecretsFn = deps.loadSecretsFn || loadPlatformWalletSecrets;
     const pushAppleFn = deps.pushApplePassUpdatesForCard || pushApplePassUpdatesForCard;
     const upsertGoogleObjFn = deps.upsertGoogleLoyaltyObject || upsertGoogleLoyaltyObject;
+    const upsertGoogleClassFn = deps.upsertGoogleLoyaltyClass || upsertGoogleLoyaltyClass;
     const sendGoogleMsgFn = deps.sendGoogleWalletMessage || sendGoogleWalletMessage;
 
     const [secrets, entSnap, cardSnap] = await Promise.all([
@@ -115,6 +119,19 @@ async function syncCustomerWalletPasses({
       card.googleWalletIssuedAt
     ) {
       try {
+        const classPayload = buildGoogleLoyaltyClassPayload({
+          issuerId: secrets.google.issuerId,
+          enterpriseId,
+          store,
+          enterprise,
+          loyaltyConfig,
+          baseUrl: resolveStorefrontBaseUrl(),
+        });
+        await upsertGoogleClassFn({
+          googleConfig: secrets.google,
+          classPayload,
+        });
+
         const objectPayload = buildGoogleLoyaltyObjectPayload({
           issuerId: secrets.google.issuerId,
           enterpriseId,

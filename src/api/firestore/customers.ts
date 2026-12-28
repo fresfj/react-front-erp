@@ -1,3 +1,4 @@
+import { httpsCallable } from 'firebase/functions';
 import {
   doc,
   addDoc,
@@ -5,6 +6,8 @@ import {
   getDocs,
   updateDoc,
 } from 'firebase/firestore';
+
+import { FUNCTIONS } from 'src/lib/firebase';
 
 import { enterpriseCollection } from './paths';
 import { omitUndefined } from './omit-undefined';
@@ -83,11 +86,74 @@ export function formatCustomerFullAddress(customer?: Partial<Customer> | null): 
 
 // ----------------------------------------------------------------------
 
+export function normalizeCustomerPhone(phone?: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.startsWith('55') && (digits.length === 12 || digits.length === 13)) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
+/** Field.Phone expects E.164 (`+5541...`); national digits alone render empty. */
+export function toPhoneInputValue(phone?: string): string {
+  const digits = normalizeCustomerPhone(phone);
+  if (digits.length === 10 || digits.length === 11) return `+55${digits}`;
+  const raw = String(phone || '').trim();
+  return raw.startsWith('+') ? raw : '';
+}
+
+export function customerMissingDeliveryAddress(customer: Partial<Customer> | null | undefined): boolean {
+  if (!customer) return true;
+  return !(
+    customer.zipCode ||
+    customer.address ||
+    customer.addressNumber ||
+    customer.neighborhood ||
+    customer.city
+  );
+}
+
+export function isAnonymousCustomerName(name?: string): boolean {
+  const normalized = String(name || '')
+    .trim()
+    .toLowerCase();
+  return !normalized || normalized === 'consumidor final' || normalized === 'cliente balcão';
+}
+
 export async function listCustomers(enterpriseId: string): Promise<Customer[]> {
   const col = enterpriseCollection(enterpriseId, 'customers');
   const snap = await getDocs(col);
   const rows = snap.docs.map((d) => mapCustomer(d.id, d.data() as Record<string, unknown>));
   return rows.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function findCustomerByPhone(
+  enterpriseId: string,
+  phone?: string
+): Promise<Customer | null> {
+  const digits = normalizeCustomerPhone(phone);
+  if (digits.length < 10) return null;
+  const rows = await listCustomers(enterpriseId);
+  return rows.find((row) => normalizeCustomerPhone(row.phone) === digits) ?? null;
+}
+
+export async function ensureCustomerForContact(
+  enterpriseId: string,
+  input: { name?: string; phone?: string; address?: string }
+): Promise<Customer | null> {
+  const digits = normalizeCustomerPhone(input.phone);
+  if (digits.length < 10 || isAnonymousCustomerName(input.name)) return null;
+
+  const existing = await findCustomerByPhone(enterpriseId, digits);
+  if (existing) return existing;
+
+  return createCustomer(enterpriseId, {
+    name: String(input.name || '').trim(),
+    phone: digits,
+    address: input.address?.trim() || undefined,
+    currentDebt: 0,
+    active: true,
+  });
 }
 
 export async function getCustomer(enterpriseId: string, id: string): Promise<Customer | null> {
@@ -147,4 +213,28 @@ export async function deactivateCustomer(enterpriseId: string, id: string): Prom
     active: false,
     updatedAt: nowIso(),
   });
+}
+
+// ----------------------------------------------------------------------
+
+export type BackfillCustomersFromSalesInput = {
+  enterpriseId: string;
+};
+
+export type BackfillCustomersFromSalesResponse = {
+  ok: boolean;
+  enterpriseId: string;
+  customersCreated: number;
+  salesUpdated: number;
+  totalPhones: number;
+};
+
+export function backfillCustomersFromSalesCf(
+  input: BackfillCustomersFromSalesInput
+): Promise<BackfillCustomersFromSalesResponse> {
+  const fn = httpsCallable<
+    BackfillCustomersFromSalesInput & { action: string },
+    BackfillCustomersFromSalesResponse
+  >(FUNCTIONS, 'backfillCustomersFromSales');
+  return fn({ action: 'backfillCustomersFromSales', ...input }).then((r) => r.data);
 }

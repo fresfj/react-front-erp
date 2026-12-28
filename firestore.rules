@@ -208,7 +208,7 @@ service cloud.firestore {
     }
 
     match /enterprises/{enterpriseId}/sales/{id} {
-      allow read: if erpHasPerm(enterpriseId, 'pos');
+      allow read: if erpHasPerm(enterpriseId, 'pos') || erpHasPerm(enterpriseId, 'customers');
       allow create: if erpHasPerm(enterpriseId, 'pos') || erpHasPerm(enterpriseId, 'tables');
       allow update, delete: if erpHasPerm(enterpriseId, 'pos');
     }
@@ -217,7 +217,8 @@ service cloud.firestore {
       allow read: if erpHasPerm(enterpriseId, 'pos')
         || erpHasPerm(enterpriseId, 'tables')
         || erpHasPerm(enterpriseId, 'dre')
-        || erpHasPerm(enterpriseId, 'products');
+        || erpHasPerm(enterpriseId, 'products')
+        || erpHasPerm(enterpriseId, 'customers');
       allow create: if (erpHasPerm(enterpriseId, 'tables') || erpHasPerm(enterpriseId, 'pos'))
         && erpIsValidWaiterTableOrder(request.resource.data);
       allow update: if erpHasPerm(enterpriseId, 'pos') || erpHasPerm(enterpriseId, 'tables');

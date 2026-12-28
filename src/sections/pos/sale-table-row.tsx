@@ -105,16 +105,29 @@ export function SaleTableRow({
 
         {isVisible('customerName') && (
           <TableCell sx={{ typography: 'body2', whiteSpace: 'nowrap' }}>
-            <Link
-              component={RouterLink}
-              href={detailsHref}
-              color="inherit"
-              underline="hover"
-              noWrap
-              sx={{ cursor: 'pointer', display: 'inline-block' }}
-            >
-              {row.customerName || 'Consumidor Final'}
-            </Link>
+            {row.customerId ? (
+              <Link
+                component={RouterLink}
+                href={paths.dashboard.customers.edit(row.customerId)}
+                color="inherit"
+                underline="hover"
+                noWrap
+                sx={{ cursor: 'pointer', display: 'inline-block' }}
+              >
+                {row.customerName || 'Consumidor Final'}
+              </Link>
+            ) : (
+              <Link
+                component={RouterLink}
+                href={detailsHref}
+                color="inherit"
+                underline="hover"
+                noWrap
+                sx={{ cursor: 'pointer', display: 'inline-block' }}
+              >
+                {row.customerName || 'Consumidor Final'}
+              </Link>
+            )}
           </TableCell>
         )}
 

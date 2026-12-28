@@ -1,4 +1,6 @@
 import type { Customer } from 'src/api/firestore/customers';
+import type { Enterprise } from 'src/api/firestore/platform';
+import type { LoyaltyCard } from 'src/api/firestore/loyalty';
 
 import { useMemo, useState, useEffect, useCallback } from 'react';
 
@@ -8,6 +10,7 @@ import Tabs from '@mui/material/Tabs';
 import Card from '@mui/material/Card';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
@@ -15,6 +18,7 @@ import Tooltip from '@mui/material/Tooltip';
 import TableBody from '@mui/material/TableBody';
 import TextField from '@mui/material/TextField';
 import { useTheme } from '@mui/material/styles';
+import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
@@ -33,9 +37,20 @@ import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
+import { getEnterprise } from 'src/api/firestore/platform';
 import { getOpenCashSession } from 'src/api/firestore/cash-sessions';
+import { syncCustomersFromCommerce } from 'src/api/firestore/customer-sync';
 import { settleCustomerDebtWithSession } from 'src/api/firestore/receivables';
-import { listCustomers, deactivateCustomer } from 'src/api/firestore/customers';
+import {
+  listCustomers,
+  deactivateCustomer,
+  normalizeCustomerPhone,
+} from 'src/api/firestore/customers';
+import {
+  listLoyaltyCards,
+  addLoyaltyStampCf,
+  issueCustomerWalletPassForEnterpriseCf,
+} from 'src/api/firestore/loyalty';
 
 import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
@@ -81,21 +96,27 @@ const CREDIT_SITUATION_OPTIONS = [
 
 const TABLE_HEAD = [
   { id: 'name', label: 'Cliente', hideable: false },
-  { id: 'phone', label: 'Telefone / WhatsApp', width: 180 },
-  { id: 'creditLimit', label: 'Limite de Crédito', width: 160 },
-  { id: 'currentDebt', label: 'Débito Atual (Fiado)', width: 170 },
-  { id: 'status', label: 'Status', width: 110 },
+  { id: 'phone', label: 'Telefone / WhatsApp', width: 170 },
+  { id: 'stamps', label: 'Selos', width: 190 },
+  { id: 'creditLimit', label: 'Limite de Crédito', width: 150 },
+  { id: 'currentDebt', label: 'Débito Atual (Fiado)', width: 160 },
+  { id: 'status', label: 'Status', width: 100 },
   { id: 'actions', label: '', width: 110, hideable: false },
 ];
 
 const DEFAULT_VISIBLE_COLUMNS: Record<string, boolean> = {
   name: true,
   phone: true,
+  stamps: true,
   creditLimit: true,
   currentDebt: true,
   status: true,
   actions: true,
 };
+
+function normalizePhoneDigits(phone?: string): string {
+  return normalizeCustomerPhone(phone);
+}
 
 // ----------------------------------------------------------------------
 
@@ -108,6 +129,8 @@ export function CustomerListView() {
 
   const confirmMultiple = useBoolean();
   const settleDialog = useBoolean();
+  const stampDialog = useBoolean();
+  const walletDialog = useBoolean();
 
   const enterpriseId = user?.enterpriseId as string | undefined;
 
@@ -115,23 +138,51 @@ export function CustomerListView() {
 
   const [loading, setLoading] = useState(true);
   const [tableData, setTableData] = useState<Customer[]>([]);
+  const [cards, setCards] = useState<LoyaltyCard[]>([]);
+  const [enterprise, setEnterprise] = useState<Enterprise | null>(null);
   const [creditFilters, setCreditFilters] = useState<string[]>([]);
   const [visibleColumns, setVisibleColumns] =
     useState<Record<string, boolean>>(DEFAULT_VISIBLE_COLUMNS);
   const [settleTarget, setSettleTarget] = useState<Customer | null>(null);
   const [settleAmount, setSettleAmount] = useState<number>(0);
+  const [stampTarget, setStampTarget] = useState<Customer | null>(null);
+  const [walletTarget, setWalletTarget] = useState<Customer | null>(null);
+  const [walletPlatform, setWalletPlatform] = useState<'apple' | 'google'>('google');
+  const [addingStamp, setAddingStamp] = useState(false);
+  const [issuingWallet, setIssuingWallet] = useState(false);
+  const [stampsGoal, setStampsGoal] = useState(10);
+  const [storeSlug, setStoreSlug] = useState('');
 
-  const loadCustomers = useCallback(async () => {
+  const walletPassEnabled = Boolean(
+    enterprise?.onlineStore?.loyalty?.walletPassEnabled !== false &&
+      enterprise?.onlineStore?.loyalty?.enabled === true
+  );
+
+  const cardsMap = useMemo(() => new Map(cards.map((c) => [c.phoneDigits, c])), [cards]);
+
+  const loadData = useCallback(async () => {
     if (!enterpriseId) {
       setTableData([]);
+      setCards([]);
+      setEnterprise(null);
       setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const rows = await listCustomers(enterpriseId);
+      await syncCustomersFromCommerce(enterpriseId).catch(() => undefined);
+      const [rows, loadedCards, ent] = await Promise.all([
+        listCustomers(enterpriseId),
+        listLoyaltyCards(enterpriseId).catch(() => []),
+        getEnterprise(enterpriseId).catch(() => null),
+      ]);
       setTableData(rows);
+      setCards(loadedCards);
+      setEnterprise(ent);
+      const goal = Number(ent?.onlineStore?.loyalty?.stampsGoal);
+      setStampsGoal(Number.isFinite(goal) && goal >= 2 ? Math.floor(goal) : 10);
+      setStoreSlug(ent?.onlineStore?.slug || '');
     } catch (error) {
       console.error(error);
       toast.error(getFirebaseErrorMessage(error, 'Erro ao carregar clientes'));
@@ -142,14 +193,22 @@ export function CustomerListView() {
   }, [enterpriseId]);
 
   useEffect(() => {
-    loadCustomers();
-  }, [loadCustomers]);
+    loadData();
+  }, [loadData]);
 
   const metrics = useMemo(() => {
     const activeCount = tableData.filter((c) => c.active).length;
     const withDebt = tableData.filter((c) => (c.currentDebt || 0) > 0);
     const totalDebt = tableData.reduce((acc, c) => acc + (c.currentDebt || 0), 0);
     const totalCreditLimit = tableData.reduce((acc, c) => acc + (c.creditLimit || 0), 0);
+    const withStamps = tableData.filter((c) => {
+      const card = cardsMap.get(normalizePhoneDigits(c.phone));
+      return Boolean(card && (card.stampsCount || 0) > 0);
+    }).length;
+    const withWallet = tableData.filter((c) => {
+      const card = cardsMap.get(normalizePhoneDigits(c.phone));
+      return Boolean(card && (card.appleSerialNumber || card.googleObjectId));
+    }).length;
 
     return {
       total: tableData.length,
@@ -157,12 +216,12 @@ export function CustomerListView() {
       withDebtCount: withDebt.length,
       totalDebt,
       totalCreditLimit,
+      withStampsCount: withStamps,
+      withWalletCount: withWallet,
       percentActive: tableData.length ? Math.round((activeCount / tableData.length) * 100) : 0,
-      percentWithDebt: tableData.length
-        ? Math.round((withDebt.length / tableData.length) * 100)
-        : 0,
+      percentWithDebt: tableData.length ? Math.round((withDebt.length / tableData.length) * 100) : 0,
     };
-  }, [tableData]);
+  }, [tableData, cardsMap]);
 
   const dataFiltered = useMemo(() => {
     let list = applyFilter({
@@ -209,20 +268,31 @@ export function CustomerListView() {
   }, []);
 
   const handleExportCsv = useCallback(() => {
-    const headers = ['Cliente', 'Documento', 'Telefone', 'E-mail', 'Limite Crédito', 'Débito Atual', 'Status'];
+    const headers = [
+      'Cliente',
+      'Documento',
+      'Telefone',
+      'E-mail',
+      'Selos',
+      'Limite Crédito',
+      'Débito Atual',
+      'Status',
+    ];
     const csvRows = [
       headers.join(';'),
-      ...dataFiltered.map((r) =>
-        [
+      ...dataFiltered.map((r) => {
+        const card = cardsMap.get(normalizePhoneDigits(r.phone));
+        return [
           `"${r.name || ''}"`,
           `"${r.document || ''}"`,
           `"${r.phone || ''}"`,
           `"${r.email || ''}"`,
+          String(card?.stampsCount || 0),
           (r.creditLimit || 0).toFixed(2),
           (r.currentDebt || 0).toFixed(2),
           r.active ? 'Ativo' : 'Inativo',
-        ].join(';')
-      ),
+        ].join(';');
+      }),
     ];
     const blob = new Blob([`\uFEFF${csvRows.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -231,7 +301,7 @@ export function CustomerListView() {
     link.download = `clientes-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-  }, [dataFiltered]);
+  }, [dataFiltered, cardsMap]);
 
   const handleEditRow = useCallback(
     (id: string) => {
@@ -247,14 +317,14 @@ export function CustomerListView() {
       try {
         await deactivateCustomer(enterpriseId, id);
         toast.success('Cliente desativado com sucesso!');
-        await loadCustomers();
+        await loadData();
         table.onUpdatePageDeleteRow(dataInPage.length);
       } catch (error) {
         console.error(error);
         toast.error(getFirebaseErrorMessage(error, 'Erro ao desativar cliente'));
       }
     },
-    [dataInPage.length, enterpriseId, loadCustomers, table]
+    [dataInPage.length, enterpriseId, loadData, table]
   );
 
   const handleDeleteRows = useCallback(async () => {
@@ -265,7 +335,7 @@ export function CustomerListView() {
       toast.success(`${table.selected.length} clientes desativados com sucesso!`);
       table.onSelectAllRows(false, []);
       confirmMultiple.onFalse();
-      await loadCustomers();
+      await loadData();
       table.onUpdatePageDeleteRows({
         totalRowsInPage: dataInPage.length,
         totalRowsFiltered: dataFiltered.length,
@@ -274,7 +344,7 @@ export function CustomerListView() {
       console.error(error);
       toast.error(getFirebaseErrorMessage(error, 'Erro ao desativar clientes selecionados'));
     }
-  }, [confirmMultiple, dataFiltered.length, dataInPage.length, enterpriseId, loadCustomers, table]);
+  }, [confirmMultiple, dataFiltered.length, dataInPage.length, enterpriseId, loadData, table]);
 
   const handleFilterStatus = useCallback(
     (_event: React.SyntheticEvent, newValue: string) => {
@@ -282,6 +352,23 @@ export function CustomerListView() {
       filters.setState({ status: newValue });
     },
     [filters, table]
+  );
+
+  const handleAddStamp = useCallback(
+    (customer: Customer) => {
+      setStampTarget(customer);
+      stampDialog.onTrue();
+    },
+    [stampDialog]
+  );
+
+  const handleIssueWallet = useCallback(
+    (customer: Customer) => {
+      setWalletTarget(customer);
+      setWalletPlatform('google');
+      walletDialog.onTrue();
+    },
+    [walletDialog]
   );
 
   const handleOpenSettle = useCallback(
@@ -309,12 +396,73 @@ export function CustomerListView() {
       toast.success('Pagamento de débito registrado no caixa com sucesso!');
       setSettleTarget(null);
       settleDialog.onFalse();
-      await loadCustomers();
+      await loadData();
     } catch (error) {
       console.error(error);
       toast.error(getFirebaseErrorMessage(error, 'Erro ao baixar débito'));
     }
-  }, [enterpriseId, loadCustomers, settleAmount, settleDialog, settleTarget, user?.email]);
+  }, [enterpriseId, loadData, settleAmount, settleDialog, settleTarget, user?.email]);
+
+  const handleConfirmAddStamp = useCallback(async () => {
+    if (!enterpriseId || !stampTarget) return;
+    setAddingStamp(true);
+    try {
+      const phone = normalizePhoneDigits(stampTarget.phone);
+      if (!phone) {
+        toast.error('Informe um telefone válido para o cliente.');
+        return;
+      }
+      const res = await addLoyaltyStampCf({
+        enterpriseId,
+        phoneDigits: phone,
+        customerName: stampTarget.name,
+      });
+      if (res.ok) {
+        toast.success(t('customers.toast.stampAdded'));
+        await loadData();
+      } else {
+        toast.error('Não foi possível adicionar o selo.');
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error(getFirebaseErrorMessage(error, 'Erro ao adicionar selo'));
+    } finally {
+      setAddingStamp(false);
+      setStampTarget(null);
+      stampDialog.onFalse();
+    }
+  }, [enterpriseId, loadData, stampDialog, stampTarget, t]);
+
+  const handleConfirmIssueWallet = useCallback(async () => {
+    if (!enterpriseId || !walletTarget || !storeSlug) return;
+    setIssuingWallet(true);
+    try {
+      const phone = normalizePhoneDigits(walletTarget.phone);
+      if (!phone) {
+        toast.error('Informe um telefone válido para o cliente.');
+        return;
+      }
+      const res = await issueCustomerWalletPassForEnterpriseCf({
+        enterpriseId,
+        phoneDigits: phone,
+        customerName: walletTarget.name,
+        platform: walletPlatform,
+      });
+      if (res.ok) {
+        toast.success(t('customers.toast.walletIssued'));
+        await loadData();
+      } else {
+        toast.error('Não foi possível emitir o cartão Wallet.');
+      }
+    } catch (error) {
+      console.error(error);
+      toast.error(getFirebaseErrorMessage(error, 'Erro ao emitir cartão Wallet'));
+    } finally {
+      setIssuingWallet(false);
+      setWalletTarget(null);
+      walletDialog.onFalse();
+    }
+  }, [enterpriseId, storeSlug, loadData, walletDialog, walletTarget, walletPlatform, t]);
 
   return (
     <>
@@ -515,18 +663,26 @@ export function CustomerListView() {
                       ))
                     ) : (
                       <>
-                        {dataInPage.map((row) => (
-                          <CustomerTableRow
-                            key={row.id}
-                            row={row}
-                            selected={table.selected.includes(row.id)}
-                            onSelectRow={() => table.onSelectRow(row.id)}
-                            onEditRow={() => handleEditRow(row.id)}
-                            onDeleteRow={() => handleDeleteRow(row.id)}
-                            onSettleDebt={() => handleOpenSettle(row)}
-                            visibleColumns={visibleColumns}
-                          />
-                        ))}
+                        {dataInPage.map((row) => {
+                          const card = cardsMap.get(normalizePhoneDigits(row.phone));
+                          return (
+                            <CustomerTableRow
+                              key={row.id}
+                              row={row}
+                              selected={table.selected.includes(row.id)}
+                              onSelectRow={() => table.onSelectRow(row.id)}
+                              onEditRow={() => handleEditRow(row.id)}
+                              onDeleteRow={() => handleDeleteRow(row.id)}
+                              onSettleDebt={() => handleOpenSettle(row)}
+                              onAddStamp={() => handleAddStamp(row)}
+                              onIssueWallet={() => handleIssueWallet(row)}
+                              card={card || null}
+                              stampsGoal={stampsGoal}
+                              walletPassEnabled={walletPassEnabled}
+                              visibleColumns={visibleColumns}
+                            />
+                          );
+                        })}
 
                         <TableEmptyRows
                           height={table.dense ? 56 : 76}
@@ -592,6 +748,113 @@ export function CustomerListView() {
           </Button>
         }
       />
+
+      {/* Diálogo: Adicionar Selo */}
+      <Dialog
+        open={stampDialog.value}
+        onClose={stampDialog.onFalse}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle>
+          {t('customers.dialogs.addStamp.title', { defaultValue: 'Adicionar Selo' })}
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <TextField disabled label="Cliente" value={stampTarget?.name || ''} />
+            <TextField
+              disabled
+              label="Telefone"
+              value={normalizePhoneDigits(stampTarget?.phone || '')}
+            />
+            <Typography variant="caption" color="text.secondary">
+              {t('customers.dialogs.addStamp.description', {
+                defaultValue: 'Adiciona 1 selo ao cartão de fidelidade do cliente.',
+              })}
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button color="inherit" variant="outlined" onClick={stampDialog.onFalse}>
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            color="success"
+            disabled={addingStamp || !stampTarget?.phone}
+            onClick={handleConfirmAddStamp}
+            startIcon={<Iconify icon="solar:sticker-bold-duotone" />}
+          >
+            {t('customers.dialogs.addStamp.button', { defaultValue: 'Adicionar Selo' })}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Diálogo: Emitir Cartão Wallet */}
+      <Dialog
+        open={walletDialog.value}
+        onClose={walletDialog.onFalse}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle>
+          {t('customers.dialogs.walletIssue.title', { defaultValue: 'Emitir Cartão Wallet' })}
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <TextField disabled label="Cliente" value={walletTarget?.name || ''} />
+            <TextField
+              disabled
+              label="Telefone"
+              value={normalizePhoneDigits(walletTarget?.phone || '')}
+            />
+            <Box sx={{ mb: 1 }}>
+              <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
+                Plataforma
+              </Typography>
+              <Stack direction="row" spacing={1}>
+                <Button
+                  size="small"
+                  variant={walletPlatform === 'apple' ? 'contained' : 'outlined'}
+                  onClick={() => setWalletPlatform('apple')}
+                  startIcon={<Iconify icon="ic:baseline-apple" sx={{ mr: 0.5 }} />}
+                >
+                  Apple
+                </Button>
+                <Button
+                  size="small"
+                  variant={walletPlatform === 'google' ? 'contained' : 'outlined'}
+                  onClick={() => setWalletPlatform('google')}
+                  startIcon={<Iconify icon="mdi:google" sx={{ mr: 0.5 }} />}
+                >
+                  Google
+                </Button>
+              </Stack>
+            </Box>
+            {!walletPassEnabled && (
+              <Alert severity="warning">
+                {t('loyalty.card.walletDisabled', {
+                  defaultValue: 'Carteira não está ativada para esta loja.',
+                })}
+              </Alert>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button color="inherit" variant="outlined" onClick={walletDialog.onFalse}>
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            color="success"
+            disabled={issuingWallet || !walletTarget?.phone || !walletPassEnabled || !storeSlug}
+            onClick={handleConfirmIssueWallet}
+            startIcon={<Iconify icon="solar:wallet-bold-duotone" />}
+          >
+            {t('customers.dialogs.walletIssue.button', { defaultValue: 'Emitir Cartão' })}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </>
   );
 }

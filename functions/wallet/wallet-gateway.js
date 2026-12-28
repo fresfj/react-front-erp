@@ -9,6 +9,7 @@ const {
   earnLoyaltyForOrder,
   redeemLoyaltyReward,
   ensureOrBackfillLoyaltyCard,
+  addManualLoyaltyStamp,
 } = require('./loyalty-ledger');
 const {
   createAppleDownloadToken,
@@ -22,6 +23,7 @@ const {
   upsertGoogleLoyaltyClass,
 } = require('./google-wallet-provider');
 const { syncCustomerWalletPasses } = require('./wallet-provider');
+const { resolveStorefrontBaseUrl } = require('./storefront-url');
 const { sendWalletCampaign: runSendWalletCampaign } = require('./wallet-campaigns');
 
 // ----------------------------------------------------------------------
@@ -252,18 +254,21 @@ async function getCustomerLoyaltyCard(request) {
   };
 }
 
-async function issueCustomerWalletPass(request) {
-  const phoneDigits = requireAuthenticatedPhone(request);
-  const platform = String(request.data?.platform || '').trim().toLowerCase();
-  if (platform !== 'apple' && platform !== 'google') {
-    throw new HttpsError('invalid-argument', 'platform deve ser "apple" ou "google".');
-  }
-
-  const firestore = db();
-  const { enterpriseId, enterprise, store, loyaltyConfig, storeName } = await resolveStoreBySlug(
+async function buildAndIssueWalletPass(input) {
+  const {
     firestore,
-    request.data?.slug
-  );
+    enterpriseId,
+    enterprise,
+    store,
+    loyaltyConfig,
+    storeName,
+    phoneDigits,
+    customerName,
+    platform,
+    secrets,
+    baseUrl,
+    storefrontBaseUrl = baseUrl,
+  } = input;
 
   if (loyaltyConfig?.enabled !== true || loyaltyConfig?.walletPassEnabled === false) {
     throw new HttpsError(
@@ -271,10 +276,6 @@ async function issueCustomerWalletPass(request) {
       'Cartão fidelidade na carteira não está ativo nesta loja.'
     );
   }
-
-  const secrets = await walletSecrets.loadPlatformWalletSecrets(firestore);
-  const baseUrl = resolvePublicBaseUrl(request.rawRequest);
-  const customerName = String(request.data?.customerName || request.auth.token?.name || '').trim();
 
   const card = await ensureOrBackfillLoyaltyCard({
     db: firestore,
@@ -309,6 +310,7 @@ async function issueCustomerWalletPass(request) {
       platform: 'apple',
       downloadUrl: `${baseUrl}/wallet/passes/apple/${encodeURIComponent(token)}.pkpass`,
       expiresInSeconds: 120,
+      card,
     };
   }
 
@@ -328,7 +330,7 @@ async function issueCustomerWalletPass(request) {
     store,
     enterprise,
     loyaltyConfig,
-    baseUrl,
+    baseUrl: storefrontBaseUrl,
   });
 
   const objectPayload = buildGoogleLoyaltyObjectPayload({
@@ -346,7 +348,7 @@ async function issueCustomerWalletPass(request) {
       classPayload,
     });
   } catch (err) {
-    console.warn('issueCustomerWalletPass: Google class upsert skipped:', err?.message || err);
+    console.warn('buildAndIssueWalletPass: Google class upsert skipped:', err?.message || err);
   }
 
   const { saveUrl } = signGoogleSaveJwt({
@@ -354,7 +356,7 @@ async function issueCustomerWalletPass(request) {
     privateKeyPem: secrets.google.serviceAccountPrivateKeyPem,
     loyaltyClasses: [classPayload],
     loyaltyObjects: [objectPayload],
-    origins: baseUrl ? [baseUrl] : [],
+    origins: storefrontBaseUrl ? [storefrontBaseUrl] : [],
   });
 
   const nowIso = new Date().toISOString();
@@ -370,7 +372,89 @@ async function issueCustomerWalletPass(request) {
   return {
     platform: 'google',
     saveUrl,
+    card,
   };
+}
+
+async function issueCustomerWalletPass(request) {
+  const phoneDigits = requireAuthenticatedPhone(request);
+  const platform = String(request.data?.platform || '').trim().toLowerCase();
+  if (platform !== 'apple' && platform !== 'google') {
+    throw new HttpsError('invalid-argument', 'platform deve ser "apple" ou "google".');
+  }
+
+  const firestore = db();
+  const { enterpriseId, enterprise, store, loyaltyConfig, storeName } = await resolveStoreBySlug(
+    firestore,
+    request.data?.slug
+  );
+
+  const secrets = await walletSecrets.loadPlatformWalletSecrets(firestore);
+  const baseUrl = resolvePublicBaseUrl(request.rawRequest);
+  const storefrontBaseUrl = resolveStorefrontBaseUrl(request.rawRequest);
+  const customerName = String(request.data?.customerName || request.auth.token?.name || '').trim();
+
+  return buildAndIssueWalletPass({
+    firestore,
+    enterpriseId,
+    enterprise,
+    store,
+    loyaltyConfig,
+    storeName,
+    phoneDigits,
+    customerName,
+    platform,
+    secrets,
+    baseUrl,
+    storefrontBaseUrl,
+  });
+}
+
+async function issueCustomerWalletPassForEnterprise(request) {
+  const firestore = db();
+  const enterpriseId = String(request.data?.enterpriseId || '').trim();
+  const rawPhone = String(request.data?.phoneDigits || '').trim();
+  const customerName = String(request.data?.customerName || '').trim();
+  const platform = String(request.data?.platform || '').trim().toLowerCase();
+  if (platform !== 'apple' && platform !== 'google') {
+    throw new HttpsError('invalid-argument', 'platform deve ser "apple" ou "google".');
+  }
+  if (!rawPhone) {
+    throw new HttpsError('invalid-argument', 'phoneDigits é obrigatório.');
+  }
+
+  await assertEnterprisePermission(firestore, request, enterpriseId, ['customers']);
+
+  const phoneDigits = normalizeBrPhoneDigits(rawPhone);
+  if (!phoneDigits || phoneDigits.length < 10) {
+    throw new HttpsError(
+      'invalid-argument',
+      'Informe um número de telefone válido para o cliente.'
+    );
+  }
+
+  const { enterprise, store, loyaltyConfig, storeName } = await loadEnterpriseContext(
+    firestore,
+    enterpriseId
+  );
+  const secrets = await walletSecrets.loadPlatformWalletSecrets(firestore);
+  const baseUrl = resolvePublicBaseUrl(request.rawRequest);
+  const storefrontBaseUrl = resolveStorefrontBaseUrl(request.rawRequest);
+
+  return buildAndIssueWalletPass({
+    firestore,
+    enterpriseId,
+    enterprise,
+    store,
+    loyaltyConfig,
+    storeName,
+    phoneDigits,
+    customerName,
+    platform,
+    secrets,
+    baseUrl,
+    storefrontBaseUrl,
+  });
 }
 
 async function lookupLoyaltyCard(request) {
@@ -513,6 +597,64 @@ async function recordPosLoyaltyTransaction(request) {
   };
 }
 
+async function addLoyaltyStamp(request) {
+  const firestore = db();
+  const enterpriseId = String(request.data?.enterpriseId || '').trim();
+  const rawPhone = String(request.data?.phoneDigits || '').trim();
+  const customerName = String(request.data?.customerName || '').trim();
+
+  await assertEnterprisePermission(firestore, request, enterpriseId, ['customers', 'pos']);
+
+  const phoneDigits = normalizeBrPhoneDigits(rawPhone);
+  if (!phoneDigits) {
+    throw new HttpsError('invalid-argument', 'phoneDigits é obrigatório.');
+  }
+
+  const { enterprise, loyaltyConfig, storeName } = await loadEnterpriseContext(
+    firestore,
+    enterpriseId
+  );
+  const secrets = await walletSecrets.loadPlatformWalletSecrets(firestore);
+  const actorUid = request.auth.uid;
+
+  const result = await addManualLoyaltyStamp({
+    db: firestore,
+    enterpriseId,
+    phoneDigits,
+    customerName,
+    loyaltyConfig,
+    storeName,
+    hmacSecret: secrets.qrHmacSecret,
+    issuerId: secrets.google?.issuerId || '',
+    actorUid,
+  });
+
+  if (!result.ok) {
+    throw new HttpsError('invalid-argument', result.reason || 'Não foi possível adicionar o selo.');
+  }
+
+  const baseUrl = resolvePublicBaseUrl(request.rawRequest);
+  const latestCard = sanitizeCardForClient(result.card);
+  void syncCustomerWalletPasses({
+    db: firestore,
+    enterpriseId,
+    phoneDigits,
+    card: result.card,
+    enterprise,
+    alertHeader: storeName,
+    alertMessage: result.alertMessage,
+    baseUrl,
+  }).catch((err) => {
+    console.warn('addLoyaltyStamp wallet sync failed:', err?.message || err);
+  });
+
+  return {
+    ok: true,
+    card: latestCard,
+    alertMessage: result.alertMessage,
+  };
+}
+
 function assertCampaignSenderRole(request, enterpriseId) {
   if (!request?.auth) {
     throw new HttpsError('unauthenticated', 'Authentication required');
@@ -573,8 +715,10 @@ async function sendWalletCampaign(request) {
 const handlers = {
   getCustomerLoyaltyCard,
   issueCustomerWalletPass,
+  issueCustomerWalletPassForEnterprise,
   lookupLoyaltyCard,
   recordPosLoyaltyTransaction,
+  addLoyaltyStamp,
   sendWalletCampaign,
   ...walletSecrets.handlers,
 };

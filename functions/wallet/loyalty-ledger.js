@@ -17,6 +17,14 @@ const ELIGIBLE_ORDER_STATUSES = new Set([
   'completed',
 ]);
 
+const DEFAULT_STAMPS_EXPIRATION_DAYS = 365;
+
+function addDaysIso(iso, days) {
+  const d = new Date(iso);
+  d.setUTCDate(d.getUTCDate() + Math.max(0, Number(days) || 0));
+  return d.toISOString();
+}
+
 function roundMoney(value) {
   return Math.round((Number(value) || 0) * 100) / 100;
 }
@@ -726,6 +734,119 @@ async function ensureOrBackfillLoyaltyCard({
   });
 }
 
+async function addManualLoyaltyStamp({
+  db,
+  enterpriseId,
+  phoneDigits,
+  customerName = '',
+  loyaltyConfig = {},
+  storeName = '',
+  hmacSecret = '',
+  issuerId = '',
+  actorUid = '',
+}) {
+  const cleanPhone = normalizeBrPhoneDigits(phoneDigits);
+  if (!cleanPhone) {
+    return { ok: false, reason: 'invalid_phone' };
+  }
+
+  const cardRef = db.doc(`enterprises/${enterpriseId}/loyaltyCards/${cleanPhone}`);
+  const ledgerId = `manual_stamp_${cleanPhone}_${Date.now()}`;
+  const ledgerRef = db.doc(`enterprises/${enterpriseId}/loyaltyLedger/${ledgerId}`);
+
+  const nowIso = new Date().toISOString();
+  const stampsGoalUsed = Math.max(1, Math.floor(Number(loyaltyConfig?.stampsGoal) || 10));
+  const expirationDays =
+    Number(loyaltyConfig?.stampsExpirationDays) > 0
+      ? Number(loyaltyConfig?.stampsExpirationDays)
+      : DEFAULT_STAMPS_EXPIRATION_DAYS;
+  const storeDisplay = String(storeName || 'nossa loja').trim();
+
+  return db.runTransaction(async (tx) => {
+    const [cardSnap, ledgerSnap] = await Promise.all([tx.get(cardRef), tx.get(ledgerRef)]);
+
+    if (ledgerSnap.exists) {
+      return { ok: true, alreadyProcessed: true, card: cardSnap.exists ? cardSnap.data() : null };
+    }
+
+    let card = null;
+    if (cardSnap.exists) {
+      card = {
+        ...cardSnap.data(),
+        ...patchMissingCardMetadata(cardSnap.data(), {
+          enterpriseId,
+          phoneDigits: cleanPhone,
+          customerName,
+          hmacSecret,
+        }),
+      };
+    } else {
+      card = buildNewCardDoc({
+        enterpriseId,
+        phoneDigits: cleanPhone,
+        customerName,
+        hmacSecret,
+        issuerId,
+        nowIso,
+      });
+    }
+
+    const curStamps = Math.max(0, Number(card.stampsCount) || 0);
+    const curRewards = Math.max(0, Number(card.rewardsAvailable) || 0);
+    const curCycles = Math.max(0, Number(card.completedCycles) || 0);
+
+    let nextStamps = curStamps + 1;
+    let nextRewards = curRewards;
+    let nextCycles = curCycles;
+    let rewardsDelta = 0;
+    let stampsExpiresAt = card.stampsExpiresAt || null;
+    let alertMessage = '';
+
+    if (nextStamps >= stampsGoalUsed) {
+      nextStamps = 0;
+      nextCycles = curCycles + 1;
+      nextRewards = curRewards + 1;
+      rewardsDelta = 1;
+      stampsExpiresAt = null;
+      alertMessage = `Parabéns! Ciclo de selos completado na ${storeDisplay}! Você ganhou: ${String(loyaltyConfig?.rewardDescription || 'uma recompensa')}.`;
+    } else {
+      stampsExpiresAt = addDaysIso(nowIso, expirationDays);
+      alertMessage = `Selo adicionado na ${storeDisplay}! Agora o cliente tem ${nextStamps}/${stampsGoalUsed} selos.`;
+    }
+
+    const nextCard = {
+      ...card,
+      stampsCount: nextStamps,
+      completedCycles: nextCycles,
+      rewardsAvailable: nextRewards,
+      stampsExpiresAt,
+      lastMessage: alertMessage,
+      lastUpdatedAt: nowIso,
+      updatedAt: nowIso,
+      customerName: String(customerName || card.customerName || '').trim(),
+    };
+
+    const ledgerEntry = {
+      phoneDigits: cleanPhone,
+      type: 'manual',
+      sourceType: 'manual',
+      sourceId: ledgerId,
+      orderTotal: 0,
+      stampsDelta: 1,
+      pointsDelta: 0,
+      rewardsDelta,
+      balanceAfter: buildBalanceAfter(nextCard),
+      actorUid: String(actorUid || ''),
+      createdAt: nowIso,
+    };
+
+    tx.set(cardRef, nextCard);
+    tx.set(ledgerRef, ledgerEntry);
+
+    return { ok: true, card: nextCard, ledgerEntry, alertMessage };
+  });
+}
+
 module.exports = {
   ELIGIBLE_ORDER_STATUSES,
   generateCardCode,
@@ -737,4 +858,5 @@ module.exports = {
   redeemLoyaltyReward,
   reverseLoyaltyForOrder,
   ensureOrBackfillLoyaltyCard,
+  addManualLoyaltyStamp,
 };

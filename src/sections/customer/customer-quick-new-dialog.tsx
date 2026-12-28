@@ -22,7 +22,7 @@ import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 import { formatCep, digitsOnly, formatCpfCnpj } from 'src/utils/br-docs';
 
 import { useTranslate } from 'src/locales';
-import { createCustomer } from 'src/api/firestore/customers';
+import { createCustomer, normalizeCustomerPhone } from 'src/api/firestore/customers';
 
 import { toast } from 'src/components/snackbar';
 import { Form, Field } from 'src/components/hook-form';
@@ -148,7 +148,7 @@ export function CustomerQuickNewDialog({ open, onClose, onCreated }: Props) {
       const created = await createCustomer(enterpriseId, {
         name: data.name.trim(),
         document: digitsOnly(data.document) || undefined,
-        phone: digitsOnly(data.phone) || data.phone?.trim() || undefined,
+        phone: normalizeCustomerPhone(data.phone) || undefined,
         email: data.email?.trim() || undefined,
         zipCode: digitsOnly(data.zipCode) || undefined,
         address: data.address?.trim() || undefined,

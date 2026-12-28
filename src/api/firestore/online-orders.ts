@@ -95,9 +95,11 @@ export type OnlineOrder = {
   code: string;
   status: OnlineOrderStatus;
   fulfillmentStatus: OnlineOrderFulfillmentStatus;
+  customerId?: string;
   customerName: string;
   customerPhone: string;
   customerAddress?: string;
+  customerAddressFields?: PlaceOnlineOrderInput['customerAddressFields'];
   deliveryType: OnlineOrderDeliveryType;
   deliveryFee: number;
   paymentMethod: OnlinePayOnDeliveryMethod;
@@ -361,6 +363,25 @@ function mapOnlineOrderItem(raw: Record<string, unknown>): OnlineOrderItem {
   };
 }
 
+function mapCustomerAddressFields(
+  raw: unknown
+): OnlineOrder['customerAddressFields'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const fields = raw as Record<string, unknown>;
+  const lat = Number(fields.lat);
+  const lng = Number(fields.lng);
+  return {
+    cep: optStr(fields.cep),
+    street: optStr(fields.street),
+    number: optStr(fields.number),
+    complement: optStr(fields.complement),
+    neighborhood: optStr(fields.neighborhood),
+    city: optStr(fields.city),
+    state: optStr(fields.state),
+    ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}),
+  };
+}
+
 function mapStatus(raw: unknown): OnlineOrderStatus {
   if (raw === 'accepted' || raw === 'rejected' || raw === 'cancelled') return raw;
   return 'pending';
@@ -410,9 +431,11 @@ export function mapOnlineOrder(id: string, data: Record<string, unknown>): Onlin
     code: String(data.code ?? ''),
     status,
     fulfillmentStatus: mapFulfillmentStatus(data.fulfillmentStatus, status),
+    customerId: optStr(data.customerId),
     customerName: String(data.customerName ?? ''),
-    customerPhone: String(data.customerPhone ?? ''),
+    customerPhone: String(data.customerPhone || data.customerPhoneDigits || ''),
     customerAddress: optStr(data.customerAddress),
+    customerAddressFields: mapCustomerAddressFields(data.customerAddressFields),
     deliveryType:
       data.deliveryType === 'delivery'
         ? 'delivery'
