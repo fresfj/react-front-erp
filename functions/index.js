@@ -1,7 +1,7 @@
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { onCall, HttpsError, onRequest } = require('firebase-functions/v2/https');
 
-setGlobalOptions({ maxInstances: 3, memory: '256MiB', concurrency: 80 });
+setGlobalOptions({ maxInstances: 1, memory: '256MiB', concurrency: 80 });
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
