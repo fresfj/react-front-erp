@@ -1360,6 +1360,8 @@
     "scanDone": "Pronto — voltar ao caixa",
     "scanUnknown": "Código {{code}} não encontrado",
     "scanCameraError": "Não foi possível usar a câmera. Digite o código ou use o leitor USB.",
+    "scanCameraInsecure": "A câmera do celular só funciona em HTTPS. Abra o PDV em um endereço https://.",
+    "scanCameraDenied": "Permissão da câmera negada. No iPhone: Ajustes > Safari > Câmera, depois recarregue.",
     "sessionSalesCount": "Vendas da sessão",
     "sessionSalesTotal": "Total vendido",
     "sessionClosed": "Caixa fechado",

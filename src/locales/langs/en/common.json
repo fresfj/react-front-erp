@@ -1360,6 +1360,8 @@
     "scanDone": "Done — go to bill",
     "scanUnknown": "Code {{code}} not found",
     "scanCameraError": "Could not use the camera. Type the code or use a USB scanner.",
+    "scanCameraInsecure": "Phone camera needs HTTPS. Open the POS at an https:// address.",
+    "scanCameraDenied": "Camera permission denied. On iPhone: Settings > Safari > Camera, then reload.",
     "sessionSalesCount": "Session sales",
     "sessionSalesTotal": "Total sold",
     "sessionClosed": "Cash drawer closed",

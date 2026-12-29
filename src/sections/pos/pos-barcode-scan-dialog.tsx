@@ -24,6 +24,12 @@ import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 
+import {
+  canRequestPosCamera,
+  requestPosCameraStream,
+  resolvePosCameraErrorKey,
+} from './pos-camera-access';
+
 // ----------------------------------------------------------------------
 
 export type PosScanCartRow = {
@@ -121,18 +127,27 @@ export function PosBarcodeScanDialog({
 
       async function start() {
         try {
-          if ('BarcodeDetector' in window) {
-            const stream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: 'environment' },
-              audio: false,
-            });
-            if (cancelled) {
-              stream.getTracks().forEach((track) => track.stop());
-              return;
-            }
-            videoEl.srcObject = stream;
-            await videoEl.play().catch(() => {});
+          if (
+            !canRequestPosCamera({
+              isSecureContext: window.isSecureContext,
+              mediaDevices: navigator.mediaDevices,
+            })
+          ) {
+            toast.error(t('pos.scanCameraInsecure'));
+            return;
+          }
 
+          // Ask camera before any dynamic import so iOS Safari keeps the user gesture.
+          const stream = await requestPosCameraStream();
+          if (cancelled) {
+            stream.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          videoEl.srcObject = stream;
+          await videoEl.play().catch(() => {});
+          if (cancelled) return;
+
+          if ('BarcodeDetector' in window) {
             const Detector = (
               window as unknown as { BarcodeDetector: BarcodeDetectorCtor }
             ).BarcodeDetector;
@@ -154,27 +169,28 @@ export function PosBarcodeScanDialog({
           if (cancelled) return;
 
           const reader = new BrowserMultiFormatReader();
-          zxingControls = await reader.decodeFromConstraints(
-            { video: { facingMode: 'environment' }, audio: false },
-            videoEl,
-            (result) => {
-              if (pausedRef.current) return;
-              const text = result?.getText()?.trim();
-              if (text) onCodeRef.current(text, 'camera');
-              else onCameraIdleRef.current();
-            }
-          );
+          zxingControls = await reader.decodeFromStream(stream, videoEl, (result) => {
+            if (pausedRef.current) return;
+            const text = result?.getText()?.trim();
+            if (text) onCodeRef.current(text, 'camera');
+            else onCameraIdleRef.current();
+          });
           if (cancelled) {
             zxingControls?.stop();
             const media = videoEl.srcObject as MediaStream | null;
             media?.getTracks().forEach((track) => track.stop());
             videoEl.srcObject = null;
             zxingControls = null;
-            
           }
-        } catch {
+        } catch (error) {
           if (!cancelled) {
-            toast.error(t('pos.scanCameraError'));
+            toast.error(
+              t(
+                resolvePosCameraErrorKey(error, {
+                  isSecureContext: window.isSecureContext,
+                })
+              )
+            );
           }
         }
       }

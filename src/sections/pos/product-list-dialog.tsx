@@ -15,9 +15,11 @@ import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
 import Tooltip from '@mui/material/Tooltip';
 import TextField from '@mui/material/TextField';
+import { useTheme } from '@mui/material/styles';
 import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import ButtonBase from '@mui/material/ButtonBase';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import InputAdornment from '@mui/material/InputAdornment';
 
 import { fNumber, fCurrency } from 'src/utils/format-number';
@@ -76,6 +78,8 @@ export function ProductListDialog({
   action,
 }: Props) {
   const { t } = useTranslate('common');
+  const muiTheme = useTheme();
+  const isPhone = useMediaQuery(muiTheme.breakpoints.down('sm'));
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('');
   const [complementProduct, setComplementProduct] = useState<Product | null>(null);
@@ -198,7 +202,19 @@ export function ProductListDialog({
 
   return (
     <>
-      <Dialog fullWidth maxWidth="lg" open={open} onClose={onClose} keepMounted>
+      <Dialog
+        fullWidth
+        maxWidth="lg"
+        fullScreen={isPhone}
+        open={open}
+        onClose={onClose}
+        keepMounted
+        PaperProps={
+          isPhone
+            ? { sx: { display: 'flex', flexDirection: 'column', height: '100%' } }
+            : undefined
+        }
+      >
         <Stack
           direction="row"
           alignItems="center"
@@ -288,7 +304,14 @@ export function ProductListDialog({
         {notFound ? (
           <SearchNotFound query={searchQuery} sx={{ px: 3, pt: 5, pb: 10 }} />
         ) : (
-          <Scrollbar sx={{ px: 3, pt: 2.5, pb: 3, maxHeight: { xs: 480, md: 600 } }}>
+          <Scrollbar
+            sx={{
+              px: 3,
+              pt: 2.5,
+              pb: 3,
+              ...(isPhone ? { flex: '1 1 auto', minHeight: 0 } : { maxHeight: { xs: 480, md: 600 } }),
+            }}
+          >
             <Box
               sx={{
                 display: 'grid',
