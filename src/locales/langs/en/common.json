@@ -772,6 +772,11 @@
     "loadError": "Could not load products",
     "notFound": "Product not found",
     "errorMissingEnterprise": "Enterprise is not configured in this session",
+    "lookupBarcode": "Look up barcode",
+    "lookupBarcodeInvalid": "Invalid barcode",
+    "lookupBarcodeNotFound": "Product not found on Open Food Facts",
+    "lookupBarcodeError": "Could not look up the barcode",
+    "lookupBarcodeSuccess": "Fields filled from the barcode. Review before saving.",
     "types": {
       "raw": "Raw material",
       "finished": "Finished"

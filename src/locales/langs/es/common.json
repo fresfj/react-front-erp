@@ -772,6 +772,11 @@
     "loadError": "No se pudieron cargar los productos",
     "notFound": "Producto no encontrado",
     "errorMissingEnterprise": "Empresa no configurada en la sesión",
+    "lookupBarcode": "Buscar por el código",
+    "lookupBarcodeInvalid": "Código de barras inválido",
+    "lookupBarcodeNotFound": "Producto no encontrado en Open Food Facts",
+    "lookupBarcodeError": "No se pudo consultar el código de barras",
+    "lookupBarcodeSuccess": "Datos completados a partir del código de barras. Revise antes de guardar.",
     "types": {
       "raw": "Insumo",
       "finished": "Acabado"
