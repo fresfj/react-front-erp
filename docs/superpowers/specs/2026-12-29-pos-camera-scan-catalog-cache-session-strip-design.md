@@ -1,8 +1,8 @@
 # Design: PDV — leitura por câmera, cache do catálogo e faixa da sessão
 
-**Date:** 2026-12-29  
-**Status:** Draft — aguardando revisão do usuário  
-**Routes:** `/dashboard/pos` e `/pos/terminal` (`PosCheckoutView`)  
+**Date:** 2026-12-29
+**Status:** Approved
+**Routes:** `/dashboard/pos` e `/pos/terminal` (`PosCheckoutView`)
 **Approach:** Peças isoladas no PDV atual (Approach 2)
 
 ## 1. Context
@@ -221,7 +221,7 @@ Nas duas rotas:
 
 ### 11.3 Gate
 
-Arquivos `.ts`/`.tsx` alterados: `eslint --fix`, `eslint --max-warnings=0`, `tsc --noEmit`.  
+Arquivos `.ts`/`.tsx` alterados: `eslint --fix`, `eslint --max-warnings=0`, `tsc --noEmit`.
 `yarn check:amplify` depois de incluir `@zxing/browser`.
 
 ## 12. Acceptance criteria
