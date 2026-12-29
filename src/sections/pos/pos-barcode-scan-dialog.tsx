@@ -88,8 +88,11 @@ export function PosBarcodeScanDialog({
   }, []);
 
   useEffect(() => {
-    if (!open && videoRef.current) {
-      stopCameraForElement(videoRef.current);
+    if (!open) {
+      setConfirmClearOpen(false);
+      if (videoRef.current) {
+        stopCameraForElement(videoRef.current);
+      }
     }
     return () => {
       if (videoRef.current) {
@@ -197,6 +200,7 @@ export function PosBarcodeScanDialog({
 
   // ── Handle dialog close: stop camera ────────────────────────────────
   const handleClose = useCallback(() => {
+    setConfirmClearOpen(false);
     if (videoRef.current) {
       stopCameraForElement(videoRef.current);
     }
