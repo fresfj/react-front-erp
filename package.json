@@ -66,6 +66,8 @@
     "@tiptap/pm": "^2.4.0",
     "@tiptap/react": "^2.4.0",
     "@tiptap/starter-kit": "^2.4.0",
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
     "apexcharts": "^3.49.1",
     "autosuggest-highlight": "^3.3.4",
     "axios": "^1.7.2",
