@@ -55,7 +55,8 @@ const indexedDbStore: PosCatalogCacheStore = {
         request.onerror = () => reject(request.error);
         tx.oncomplete = () => resolve(result);
         tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
+        tx.onabort = () =>
+          reject(tx.error ?? new DOMException('Transaction aborted', 'AbortError'));
       });
     } finally {
       db?.close();
@@ -72,7 +73,8 @@ const indexedDbStore: PosCatalogCacheStore = {
         tx.objectStore(STORE_NAME).put(products, enterpriseId);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
+        tx.onabort = () =>
+          reject(tx.error ?? new DOMException('Transaction aborted', 'AbortError'));
       });
     } finally {
       db?.close();
