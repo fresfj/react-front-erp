@@ -770,6 +770,7 @@
     "updateError": "Não foi possível atualizar o produto",
     "deactivateError": "Não foi possível desativar o produto",
     "loadError": "Não foi possível carregar os produtos",
+    "loadBatchesError": "Não foi possível carregar o estoque dos lotes",
     "notFound": "Produto não encontrado",
     "errorMissingEnterprise": "Empresa não configurada na sessão",
     "lookupBarcode": "Buscar pelo código",
@@ -783,6 +784,18 @@
     "scanUse": "Usar",
     "consultEanCheck": "Validar no EAN Check",
     "consultOpenFoodFacts": "Ver no Open Food Facts",
+    "analytics": {
+      "catalogTitle": "Catálogo",
+      "catalogPrimary": "{{count}} itens",
+      "catalogSecondary": "Cadastro de produtos",
+      "valueTitle": "Valor de mercadoria",
+      "valueSecondary": "Custo dos lotes em estoque",
+      "volumeTitle": "Volume em estoque",
+      "volumeSecondary": "Quantidade restante por unidade",
+      "skusTitle": "SKUs com estoque",
+      "skusPrimary": "{{count}} produtos",
+      "skusSecondary": "Com saldo nos lotes"
+    },
     "types": {
       "raw": "Insumo",
       "finished": "Acabado"

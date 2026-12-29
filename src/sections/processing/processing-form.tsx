@@ -4,8 +4,8 @@ import type { Supplier } from 'src/api/firestore/suppliers';
 
 import { z as zod } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm, useFieldArray } from 'react-hook-form';
 import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useForm, useWatch, useFieldArray } from 'react-hook-form';
 
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -163,10 +163,10 @@ export function ProcessingForm() {
   const watchedRawProductId = watch('rawProductId');
   const watchedRawBatchId = watch('rawBatchId');
   const watchedSupplierId = watch('supplierId');
-  const watchedRawQtyUsed = watch('rawQtyUsed');
-  const watchedRawUnitCost = watch('rawUnitCost');
-  const watchedExtraCost = watch('extraCost');
-  const watchedOutputs = watch('outputs');
+  const watchedRawQtyUsed = useWatch({ control, name: 'rawQtyUsed' });
+  const watchedRawUnitCost = useWatch({ control, name: 'rawUnitCost' });
+  const watchedExtraCost = useWatch({ control, name: 'extraCost' });
+  const watchedOutputs = useWatch({ control, name: 'outputs' });
 
   const selectedSupplier = useMemo(
     () => suppliers.find((s) => s.id === watchedSupplierId) || null,
@@ -252,9 +252,20 @@ export function ProcessingForm() {
     const targetSupplier = suppliers.find((s) => s.id === data.supplierId);
 
     try {
+      const submitAllocation = calculateProcessingCostAllocation({
+        rawQtyUsed: Number(data.rawQtyUsed) || 0,
+        rawUnitCost: Number(data.rawUnitCost) || 0,
+        extraCost: Number(data.extraCost) || 0,
+        outputs: data.outputs.map((out) => ({
+          productId: out.productId,
+          qty: Number(out.qty) || 0,
+          weightFactor: Number(out.weightFactor) || 1,
+        })),
+      });
+
       const outputsPayload = data.outputs.map((out, idx) => {
         const prod = products.find((p) => p.id === out.productId);
-        const calc = allocation.items[idx];
+        const calc = submitAllocation.items[idx];
         return {
           productId: out.productId,
           productName: prod?.name || '',
@@ -282,10 +293,10 @@ export function ProcessingForm() {
         supplierName: targetSupplier?.name,
         rawQtyUsed: Number(data.rawQtyUsed),
         rawUnitCost: Number(data.rawUnitCost),
-        rawTotalCost: allocation.rawTotalCost,
-        extraCost: allocation.extraCost,
-        totalCost: allocation.totalCost,
-        totalOutputQty: allocation.totalOutputQty,
+        rawTotalCost: submitAllocation.rawTotalCost,
+        extraCost: submitAllocation.extraCost,
+        totalCost: submitAllocation.totalCost,
+        totalOutputQty: submitAllocation.totalOutputQty,
         outputs: outputsPayload,
         notes: data.notes?.trim() || undefined,
         createdBy: user?.id,

@@ -1,3 +1,4 @@
+import type { Batch } from 'src/api/firestore/batches';
 import type { Product } from 'src/api/firestore/products';
 
 import { useMemo, useState, useEffect, useCallback } from 'react';
@@ -22,11 +23,13 @@ import { RouterLink } from 'src/routes/components';
 
 import { useBoolean } from 'src/hooks/use-boolean';
 
+import { fCurrency } from 'src/utils/format-number';
 import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 import { exportProductsToCsv } from 'src/utils/product-import-export';
 
 import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
+import { listBatches } from 'src/api/firestore/batches';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { seedDemoErpCatalog } from 'src/api/firestore/seed-demo';
 import { listProducts, deactivateProduct } from 'src/api/firestore/products';
@@ -58,6 +61,7 @@ import { CategoryListPanel } from '../category-list-panel';
 import { ComplementListPanel } from '../complement-list-panel';
 import { ProductImportDialog } from '../product-import-dialog';
 import { ProductBulkFiscalDialog } from '../product-bulk-fiscal-dialog';
+import { formatStockVolume, computeProductStockMetrics } from '../product-stock-metrics';
 
 // ----------------------------------------------------------------------
 
@@ -108,6 +112,7 @@ export function ProductListView() {
   const [categoryCreateTrigger, setCategoryCreateTrigger] = useState(0);
   const [loading, setLoading] = useState(true);
   const [tableData, setTableData] = useState<Product[]>([]);
+  const [batches, setBatches] = useState<Batch[]>([]);
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'raw' | 'finished' | 'active' | 'inactive'
   >('all');
@@ -121,17 +126,33 @@ export function ProductListView() {
   const loadProducts = useCallback(async () => {
     if (!enterpriseId) {
       setTableData([]);
+      setBatches([]);
       setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      setTableData(await listProducts(enterpriseId));
+      const [products, batchResult] = await Promise.all([
+        listProducts(enterpriseId),
+        listBatches(enterpriseId).then(
+          (rows) => ({ ok: true as const, rows }),
+          (error: unknown) => ({ ok: false as const, error })
+        ),
+      ]);
+      setTableData(products);
+      if (batchResult.ok) {
+        setBatches(batchResult.rows);
+      } else {
+        console.error(batchResult.error);
+        setBatches([]);
+        toast.error(getFirebaseErrorMessage(batchResult.error, t('products.loadBatchesError')));
+      }
     } catch (error) {
       console.error(error);
       toast.error(getFirebaseErrorMessage(error, t('products.loadError')));
       setTableData([]);
+      setBatches([]);
     } finally {
       setLoading(false);
     }
@@ -206,6 +227,15 @@ export function ProductListView() {
       inactiveCount,
     };
   }, [tableData]);
+
+  const stockMetrics = useMemo(
+    () => computeProductStockMetrics(tableData, batches),
+    [tableData, batches]
+  );
+
+  const stockCoveragePercent = stockMetrics.catalogCount
+    ? Math.round((stockMetrics.skusWithStock / stockMetrics.catalogCount) * 100)
+    : 0;
 
   const TABS = [
     { value: 'all', label: 'Todos', color: 'default', count: tableData.length },
@@ -515,42 +545,42 @@ export function ProductListView() {
                 sx={{ py: 2.5 }}
               >
                 <ErpTableAnalytic
-                  title="Catálogo de Produtos"
-                  primaryValue={`${metrics.total} itens`}
-                  secondaryValue={`${metrics.activeCount} ativos para venda`}
+                  title={t('products.analytics.catalogTitle')}
+                  primaryValue={t('products.analytics.catalogPrimary', {
+                    count: stockMetrics.catalogCount,
+                  })}
+                  secondaryValue={t('products.analytics.catalogSecondary')}
                   percent={100}
                   icon="solar:box-minimalistic-bold-duotone"
                   color={theme.vars.palette.primary.main}
                 />
 
                 <ErpTableAnalytic
-                  title="Insumos"
-                  primaryValue={`${metrics.rawCount} produtos`}
-                  secondaryValue="Uso no Beneficiamento"
-                  percent={metrics.total ? Math.round((metrics.rawCount / metrics.total) * 100) : 0}
-                  icon="solar:layers-bold-duotone"
+                  title={t('products.analytics.valueTitle')}
+                  primaryValue={fCurrency(stockMetrics.merchandiseValue)}
+                  secondaryValue={t('products.analytics.valueSecondary')}
+                  percent={stockMetrics.merchandiseValue > 0 ? 100 : 0}
+                  icon="solar:wad-of-money-bold-duotone"
                   color={theme.vars.palette.warning.main}
                 />
 
                 <ErpTableAnalytic
-                  title="Produtos Acabados"
-                  primaryValue={`${metrics.finishedCount} produtos`}
-                  secondaryValue="Disponíveis no PDV"
-                  percent={
-                    metrics.total ? Math.round((metrics.finishedCount / metrics.total) * 100) : 0
-                  }
-                  icon="solar:cart-4-bold-duotone"
+                  title={t('products.analytics.volumeTitle')}
+                  primaryValue={formatStockVolume(stockMetrics.volumeByUnit)}
+                  secondaryValue={t('products.analytics.volumeSecondary')}
+                  percent={stockCoveragePercent}
+                  icon="solar:box-bold-duotone"
                   color={theme.vars.palette.info.main}
                 />
 
                 <ErpTableAnalytic
-                  title="Status Ativo"
-                  primaryValue={`${metrics.activeCount} itens`}
-                  secondaryValue={`${metrics.inactiveCount} desativados`}
-                  percent={
-                    metrics.total ? Math.round((metrics.activeCount / metrics.total) * 100) : 0
-                  }
-                  icon="solar:check-circle-bold-duotone"
+                  title={t('products.analytics.skusTitle')}
+                  primaryValue={t('products.analytics.skusPrimary', {
+                    count: stockMetrics.skusWithStock,
+                  })}
+                  secondaryValue={t('products.analytics.skusSecondary')}
+                  percent={stockCoveragePercent}
+                  icon="solar:checklist-minimalistic-bold-duotone"
                   color={theme.vars.palette.success.main}
                 />
               </Stack>

@@ -70,6 +70,7 @@ import {
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { parseCashAmountInput, sanitizeCashAmountInput } from '../cash-amount-input';
 import {
   emptyTotalsByMethod,
   calculateMethodDifferences,
@@ -129,16 +130,16 @@ export function CashSessionView() {
   const [sales, setSales] = useState<Sale[]>([]);
 
   // Form states for modals
-  const [openingBalance, setOpeningBalance] = useState<number>(100);
+  const [openingBalance, setOpeningBalance] = useState('100');
   const [movementType, setMovementType] = useState<CashMovementType>('WITHDRAWAL');
-  const [movementAmount, setMovementAmount] = useState<number>(0);
+  const [movementAmount, setMovementAmount] = useState('');
   const [movementReason, setMovementReason] = useState('');
 
   // Blind close counted inputs (operator types physical counts without seeing expected beforehand!)
-  const [countedCash, setCountedCash] = useState<number>(0);
-  const [countedPix, setCountedPix] = useState<number>(0);
-  const [countedCredit, setCountedCredit] = useState<number>(0);
-  const [countedDebit, setCountedDebit] = useState<number>(0);
+  const [countedCash, setCountedCash] = useState('');
+  const [countedPix, setCountedPix] = useState('');
+  const [countedCredit, setCountedCredit] = useState('');
+  const [countedDebit, setCountedDebit] = useState('');
   const [closeNotes, setCloseNotes] = useState('');
 
   const loadData = useCallback(async () => {
@@ -248,7 +249,7 @@ export function CashSessionView() {
         .toUpperCase()}`;
       await openCashSession(enterpriseId, {
         code,
-        openingBalance,
+        openingBalance: parseCashAmountInput(openingBalance),
         operatorUid: user?.id,
         operatorEmail: user?.email,
       });
@@ -262,11 +263,12 @@ export function CashSessionView() {
   };
 
   const handleAddMovement = async () => {
-    if (!enterpriseId || !activeSession || movementAmount <= 0) return;
+    const parsedMovementAmount = parseCashAmountInput(movementAmount);
+    if (!enterpriseId || !activeSession || parsedMovementAmount <= 0) return;
     try {
       await addCashSessionMovement(enterpriseId, activeSession, {
         type: movementType,
-        amount: movementAmount,
+        amount: parsedMovementAmount,
         reason: movementReason.trim() || (movementType === 'WITHDRAWAL' ? 'Sangria' : 'Suprimento'),
         createdBy: user?.email,
       });
@@ -275,7 +277,7 @@ export function CashSessionView() {
           ? 'Sangria registrada com sucesso!'
           : 'Suprimento registrado com sucesso!'
       );
-      setMovementAmount(0);
+      setMovementAmount('');
       setMovementReason('');
       movementModal.onFalse();
       await loadData();
@@ -288,17 +290,22 @@ export function CashSessionView() {
   const handleBlindClose = async () => {
     if (!enterpriseId || !activeSession || !expectedCalc) return;
     try {
+      const parsedCountedCash = parseCashAmountInput(countedCash);
+      const parsedCountedPix = parseCashAmountInput(countedPix);
+      const parsedCountedCredit = parseCashAmountInput(countedCredit);
+      const parsedCountedDebit = parseCashAmountInput(countedDebit);
+
       const diff = calculateBlindCloseDifference({
         expectedDrawerCash: expectedCalc.expectedDrawerCash,
-        countedDrawerCash: countedCash,
+        countedDrawerCash: parsedCountedCash,
       });
 
       const countedTotals = {
         ...emptyTotalsByMethod(),
-        cash: countedCash,
-        pix: countedPix,
-        credit_card: countedCredit,
-        debit_card: countedDebit,
+        cash: parsedCountedCash,
+        pix: parsedCountedPix,
+        credit_card: parsedCountedCredit,
+        debit_card: parsedCountedDebit,
       };
 
       const digitalDiffs = calculateMethodDifferences(
@@ -310,7 +317,7 @@ export function CashSessionView() {
         expectedTotals: expectedCalc.expectedTotals,
         countedTotals,
         expectedDrawerCash: expectedCalc.expectedDrawerCash,
-        countedDrawerCash: countedCash,
+        countedDrawerCash: parsedCountedCash,
         differenceAmount: diff.differenceAmount,
         notes: closeNotes.trim() || undefined,
       });
@@ -478,10 +485,10 @@ export function CashSessionView() {
                     color="error"
                     startIcon={<Iconify icon="solar:lock-password-bold" />}
                     onClick={() => {
-                      setCountedCash(0);
-                      setCountedPix(0);
-                      setCountedCredit(0);
-                      setCountedDebit(0);
+                      setCountedCash('');
+                      setCountedPix('');
+                      setCountedCredit('');
+                      setCountedDebit('');
                       blindCloseModal.onTrue();
                     }}
                   >
@@ -847,10 +854,10 @@ export function CashSessionView() {
           <Stack spacing={3} sx={{ pt: 1 }}>
             <TextField
               fullWidth
-              type="number"
+              inputMode="decimal"
               label="Saldo inicial / Fundo de troco"
               value={openingBalance}
-              onChange={(e) => setOpeningBalance(Math.max(0, Number(e.target.value)))}
+              onChange={(e) => setOpeningBalance(sanitizeCashAmountInput(e.target.value))}
               InputLabelProps={{ shrink: true }}
               InputProps={{
                 startAdornment: (
@@ -892,10 +899,10 @@ export function CashSessionView() {
 
             <TextField
               fullWidth
-              type="number"
+              inputMode="decimal"
               label="Valor"
               value={movementAmount}
-              onChange={(e) => setMovementAmount(Math.max(0, Number(e.target.value)))}
+              onChange={(e) => setMovementAmount(sanitizeCashAmountInput(e.target.value))}
               InputLabelProps={{ shrink: true }}
               InputProps={{
                 startAdornment: (
@@ -948,10 +955,10 @@ export function CashSessionView() {
               gridTemplateColumns={{ xs: 'repeat(1, 1fr)', sm: 'repeat(2, 1fr)' }}
             >
               <TextField
-                type="number"
+                inputMode="decimal"
                 label="Dinheiro físico na gaveta"
                 value={countedCash}
-                onChange={(e) => setCountedCash(Math.max(0, Number(e.target.value)))}
+                onChange={(e) => setCountedCash(sanitizeCashAmountInput(e.target.value))}
                 InputLabelProps={{ shrink: true }}
                 InputProps={{
                   startAdornment: (
@@ -965,10 +972,10 @@ export function CashSessionView() {
               />
 
               <TextField
-                type="number"
+                inputMode="decimal"
                 label="Total em PIX conferido"
                 value={countedPix}
-                onChange={(e) => setCountedPix(Math.max(0, Number(e.target.value)))}
+                onChange={(e) => setCountedPix(sanitizeCashAmountInput(e.target.value))}
                 InputLabelProps={{ shrink: true }}
                 InputProps={{
                   startAdornment: (
@@ -982,10 +989,10 @@ export function CashSessionView() {
               />
 
               <TextField
-                type="number"
+                inputMode="decimal"
                 label="Total Cartão de Crédito"
                 value={countedCredit}
-                onChange={(e) => setCountedCredit(Math.max(0, Number(e.target.value)))}
+                onChange={(e) => setCountedCredit(sanitizeCashAmountInput(e.target.value))}
                 InputLabelProps={{ shrink: true }}
                 InputProps={{
                   startAdornment: (
@@ -999,10 +1006,10 @@ export function CashSessionView() {
               />
 
               <TextField
-                type="number"
+                inputMode="decimal"
                 label="Total Cartão de Débito"
                 value={countedDebit}
-                onChange={(e) => setCountedDebit(Math.max(0, Number(e.target.value)))}
+                onChange={(e) => setCountedDebit(sanitizeCashAmountInput(e.target.value))}
                 InputLabelProps={{ shrink: true }}
                 InputProps={{
                   startAdornment: (

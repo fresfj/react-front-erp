@@ -770,6 +770,7 @@
     "updateError": "Could not update product",
     "deactivateError": "Could not deactivate product",
     "loadError": "Could not load products",
+    "loadBatchesError": "Could not load batch stock",
     "notFound": "Product not found",
     "errorMissingEnterprise": "Enterprise is not configured in this session",
     "lookupBarcode": "Look up barcode",
@@ -783,6 +784,18 @@
     "scanUse": "Use",
     "consultEanCheck": "Validate on EAN Check",
     "consultOpenFoodFacts": "View on Open Food Facts",
+    "analytics": {
+      "catalogTitle": "Catalog",
+      "catalogPrimary": "{{count}} items",
+      "catalogSecondary": "Product records",
+      "valueTitle": "Merchandise value",
+      "valueSecondary": "Cost of batches in stock",
+      "volumeTitle": "Stock volume",
+      "volumeSecondary": "Remaining quantity by unit",
+      "skusTitle": "SKUs in stock",
+      "skusPrimary": "{{count}} products",
+      "skusSecondary": "With remaining batch quantity"
+    },
     "types": {
       "raw": "Raw material",
       "finished": "Finished"
