@@ -148,6 +148,8 @@ export function PosBarcodeScanDialog({
           }
 
           const { BrowserMultiFormatReader } = await import('@zxing/browser');
+          if (cancelled) return;
+
           const reader = new BrowserMultiFormatReader();
           zxingControls = await reader.decodeFromConstraints(
             { video: { facingMode: 'environment' }, audio: false },
@@ -159,8 +161,18 @@ export function PosBarcodeScanDialog({
               else onCameraIdleRef.current();
             }
           );
+          if (cancelled) {
+            zxingControls?.stop();
+            const media = videoEl.srcObject as MediaStream | null;
+            media?.getTracks().forEach((track) => track.stop());
+            videoEl.srcObject = null;
+            zxingControls = null;
+            
+          }
         } catch {
-          toast.error(t('pos.scanCameraError'));
+          if (!cancelled) {
+            toast.error(t('pos.scanCameraError'));
+          }
         }
       }
 
