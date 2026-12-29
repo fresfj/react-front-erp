@@ -198,7 +198,7 @@ export function ProductListDialog({
 
   return (
     <>
-      <Dialog fullWidth maxWidth="lg" open={open} onClose={onClose}>
+      <Dialog fullWidth maxWidth="lg" open={open} onClose={onClose} keepMounted>
         <Stack
           direction="row"
           alignItems="center"
@@ -336,9 +336,10 @@ export function ProductListDialog({
                           `inset 0 0 0 1px ${varAlpha(theme.vars.palette.primary.mainChannel, 0.48)}`,
                       }),
                       transition: (theme) =>
-                        theme.transitions.create(['border-color', 'background-color', 'box-shadow'], {
-                          duration: theme.transitions.duration.shorter,
-                        }),
+                        theme.transitions.create(
+                          ['border-color', 'background-color', 'box-shadow', 'transform'],
+                          { duration: 150 }
+                        ),
                       '&:hover': {
                         bgcolor: (theme) =>
                           inCart
@@ -347,7 +348,9 @@ export function ProductListDialog({
                         borderColor: 'primary.main',
                       },
                       '&:active': {
-                        transform: 'scale(0.98)',
+                        transform: 'translateY(3px) scale(0.97)',
+                        boxShadow: (theme) =>
+                          `inset 0 3px 8px ${varAlpha(theme.vars.palette.grey['500Channel'], 0.32)}`,
                       },
                     }}
                   >
