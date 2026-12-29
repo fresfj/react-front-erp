@@ -3,13 +3,13 @@ import type { Product } from 'src/api/firestore/products';
 import type { Customer } from 'src/api/firestore/customers';
 import type { Enterprise } from 'src/api/firestore/platform';
 import type { CashSession } from 'src/api/firestore/cash-sessions';
-import type { SaleItem, SalePayment, DeliveryType, PaymentMethod } from 'src/api/firestore/sales';
+import type { Sale, SaleItem, SalePayment, DeliveryType, PaymentMethod } from 'src/api/firestore/sales';
 import type {
   ComplementGroup,
   SelectedProductComplement,
 } from 'src/sections/inventory/product/complement-rules';
 
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
@@ -45,11 +45,11 @@ import { getEffectiveProductPrice } from 'src/utils/product-pricing';
 import { CONFIG } from 'src/config-global';
 import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
-import { createSale } from 'src/api/firestore/sales';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { listProducts } from 'src/api/firestore/products';
 import { getEnterprise } from 'src/api/firestore/platform';
 import { enqueueNfceAfterSale } from 'src/api/firestore/nfce';
+import { listSales, createSale } from 'src/api/firestore/sales';
 import { seedDemoErpCatalog } from 'src/api/firestore/seed-demo';
 import { listCashSessions } from 'src/api/firestore/cash-sessions';
 import { listAvailableBatchesFIFO } from 'src/api/firestore/batches';
@@ -85,14 +85,35 @@ import { useAuthContext } from 'src/auth/hooks';
 import { SaleDetailsView } from './sale-details-view';
 import { ProductListDialog } from '../product-list-dialog';
 import { usePosFocusMode } from '../pos-focus-mode-context';
+import { summarizeSessionSales } from '../pos-session-sales';
 import { PosLoyaltyCardDialog } from '../pos-loyalty-card-dialog';
+import { PosSessionSalesStrip } from '../pos-session-sales-strip';
+import { PosBarcodeScanDialog } from '../pos-barcode-scan-dialog';
+import { PosProductComplementsDialog } from '../pos-product-complements-dialog';
 import { getSavedPosCart, setSavedPosCart, clearSavedPosCart } from '../pos-cart-store';
+import {
+  playPosScanError,
+  playPosScanSuccess,
+  unlockPosScanAudio,
+} from '../pos-scan-audio';
 import {
   pickFifoBatch,
   PAYMENT_METHODS,
   generateSaleCode,
   calculatePosTotals,
 } from '../pos-calculator';
+import {
+  readPosCatalogCache,
+  writePosCatalogCache,
+  prefetchPosCatalogImages,
+} from '../pos-catalog-cache';
+import {
+  createScanGate,
+  markScanAbsent,
+  normalizeBarcode,
+  shouldAcceptScan,
+  findProductByBarcode,
+} from '../pos-barcode-lookup';
 
 import type { ProductSelectionOptions } from '../product-list-dialog';
 import type { AppliedPosLoyaltyCard } from '../pos-loyalty-card-dialog';
@@ -166,6 +187,7 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
   const quickCustomerModal = useBoolean();
   const productCatalogModal = useBoolean();
   const loyaltyDialog = useBoolean();
+  const scanModal = useBoolean();
 
   const enterpriseId = user?.enterpriseId as string | undefined;
   const isAdmin = Boolean(user?.platformAdmin) || user?.role === 'admin';
@@ -186,6 +208,16 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
     setSavedPosCart(cart);
   }, [cart]);
 
+  useEffect(() => {
+    const unlock = () => unlockPosScanAudio();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
   const [enterprise, setEnterprise] = useState<Enterprise | null>(null);
   const [appliedLoyaltyCard, setAppliedLoyaltyCard] = useState<AppliedPosLoyaltyCard | null>(null);
   const [discountInput, setDiscountInput] = useState<string>('');
@@ -197,9 +229,20 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
   const [notes, setNotes] = useState('');
   const [openCashSession, setOpenCashSession] = useState<CashSession | null>(null);
   const [cashChecked, setCashChecked] = useState(false);
+  const [sessionSales, setSessionSales] = useState<Sale[]>([]);
+  const [sessionSalesLoading, setSessionSalesLoading] = useState(false);
+  const [scanComplementProduct, setScanComplementProduct] = useState<Product | null>(null);
+
+  const scanGateRef = useRef(createScanGate());
 
   const loadData = useCallback(async () => {
     if (!enterpriseId) return;
+    let hadCache = false;
+    const cached = await readPosCatalogCache(enterpriseId);
+    if (cached?.length) {
+      setProducts(cached.filter((p) => p.active));
+      hadCache = true;
+    }
     try {
       let [prods, availBatches, custs, ent, cashList, compGroups] = await Promise.all([
         listProducts(enterpriseId),
@@ -227,7 +270,10 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
         }
       }
 
-      setProducts(prods.filter((p) => p.active));
+      const active = prods.filter((p) => p.active);
+      setProducts(active);
+      await writePosCatalogCache(enterpriseId, active);
+      prefetchPosCatalogImages(active.map((p) => p.imageUrl || '').filter(Boolean));
       setBatches(availBatches);
       setComplementGroups(compGroups.filter((g) => g.active));
       setCustomers(custs.filter((c) => c.active));
@@ -237,16 +283,28 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
       if (ent?.defaultDeliveryFee) {
         setDeliveryFee(Number(ent.defaultDeliveryFee));
       }
+      try {
+        setSessionSalesLoading(true);
+        setSessionSales(await listSales(enterpriseId));
+      } catch {
+        setSessionSales([]);
+      } finally {
+        setSessionSalesLoading(false);
+      }
     } catch (error) {
       console.error(error);
-      toast.error(
-        getFirebaseErrorMessage(
-          error,
-          'Não foi possível carregar o catálogo do PDV (produtos/estoque)'
-        )
-      );
+      if (hadCache) {
+        toast.warning(t('pos.catalogCacheStale'));
+      } else {
+        toast.error(
+          getFirebaseErrorMessage(
+            error,
+            'Não foi possível carregar o catálogo do PDV (produtos/estoque)'
+          )
+        );
+      }
     }
-  }, [enterpriseId]);
+  }, [enterpriseId, t]);
 
   useEffect(() => {
     loadData();
@@ -330,6 +388,7 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
           },
         ];
       });
+      playPosScanSuccess();
     },
     [batches]
   );
@@ -341,6 +400,53 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
       setSearchQuery('');
     }
   };
+
+  const sessionSummary = useMemo(
+    () => summarizeSessionSales(sessionSales, openCashSession),
+    [openCashSession, sessionSales]
+  );
+
+  const applyScannedCode = useCallback(
+    (raw: string, source: 'camera' | 'manual') => {
+      const code = normalizeBarcode(raw);
+      if (!code) return;
+
+      if (source === 'camera') {
+        const verdict = shouldAcceptScan(scanGateRef.current, code, Date.now());
+        scanGateRef.current = verdict.next;
+        if (!verdict.accept) return;
+      }
+
+      const product = findProductByBarcode(products, code);
+      if (!product) {
+        playPosScanError();
+        toast.error(t('pos.scanUnknown', { code }));
+        return;
+      }
+
+      const existing = [...cart].reverse().find((row) => row.productId === product.id);
+      const hasComplements = complementGroups.some(
+        (group) => group.active && (group.productIds ?? []).includes(product.id)
+      );
+
+      if (hasComplements && existing) {
+        handleAddProduct(product, {
+          qty: 1,
+          complements: existing.complements,
+          notes: existing.notes,
+        });
+        return;
+      }
+
+      if (hasComplements) {
+        setScanComplementProduct(product);
+        return;
+      }
+
+      handleAddProduct(product);
+    },
+    [cart, complementGroups, handleAddProduct, products, t]
+  );
 
   const handleBatchChange = (rowKey: string, batchId: string) => {
     const chosenBatch = batches.find((b) => b.id === batchId);
@@ -359,6 +465,10 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
   };
 
   const handleQtyChange = (rowKey: string, nextQty: number) => {
+    const currentRow = cart.find((r) => r.key === rowKey);
+    if (currentRow && nextQty > currentRow.qty) {
+      playPosScanSuccess();
+    }
     setCart((prev) =>
       prev.map((row) => {
         if (row.key !== rowKey) return row;
@@ -672,7 +782,9 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
       if (standalone) {
         setCompletedSaleId(saleId);
         loadData();
+        listSales(enterpriseId).then(setSessionSales).catch(() => setSessionSales([]));
       } else {
+        listSales(enterpriseId).then(setSessionSales).catch(() => setSessionSales([]));
         router.push(paths.dashboard.pos.saleDetails(saleId));
       }
     } catch (error) {
@@ -699,6 +811,7 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
     passFeesToCustomer,
     router,
     selectedCustomer,
+    setSessionSales,
     standalone,
     summary,
     surchargeAmount,
@@ -1000,6 +1113,13 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
           <Grid container spacing={3}>
             {/* Left column (md=8): Barcode Search + Cart with IncrementerButton (- 1 +) */}
             <Grid xs={12} md={8}>
+                <PosSessionSalesStrip
+                  cashChecked={cashChecked}
+                  cashOpen={Boolean(openCashSession)}
+                  loading={sessionSalesLoading}
+                  count={sessionSummary.count}
+                  total={sessionSummary.total}
+                />
                 <Card>
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ p: 2.5, pb: 0 }}>
                     <TextField
@@ -1016,6 +1136,15 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
                         ),
                       }}
                     />
+                    <Button
+                      variant="contained"
+                      color="primary"
+                      onClick={scanModal.onTrue}
+                      startIcon={<Iconify icon="solar:camera-bold" />}
+                      sx={{ flexShrink: 0 }}
+                    >
+                      {t('pos.scanButton')}
+                    </Button>
                     <Button
                       variant="soft"
                       color="primary"
@@ -1911,6 +2040,52 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
           onClear={() => setAppliedLoyaltyCard(null)}
         />
       )}
+
+      {/* Camera Barcode Scan Dialog */}
+      <PosBarcodeScanDialog
+        open={scanModal.value}
+        paused={Boolean(scanComplementProduct)}
+        rows={cart.map((row) => ({
+          key: row.key,
+          productName: row.productName,
+          qty: row.qty,
+          unitPrice: row.unitPrice,
+          imageUrl: row.imageUrl,
+        }))}
+        onClose={scanModal.onFalse}
+        onCode={applyScannedCode}
+        onCameraIdle={() => {
+          scanGateRef.current = markScanAbsent(scanGateRef.current);
+        }}
+        onIncrease={(rowKey) => {
+          const row = cart.find((item) => item.key === rowKey);
+          if (row) handleQtyChange(rowKey, row.qty + 1);
+        }}
+        onDecrease={(rowKey) => {
+          const row = cart.find((item) => item.key === rowKey);
+          if (!row) return;
+          if (row.qty <= 1) handleRemoveCartRow(rowKey);
+          else handleQtyChange(rowKey, row.qty - 1);
+        }}
+        onClear={() => {
+          setCart([]);
+          setDiscountAmount(0);
+          setDiscountInput('');
+          setAppliedLoyaltyCard(null);
+        }}
+      />
+
+      {/* Complements dialog triggered by camera scan */}
+      <PosProductComplementsDialog
+        open={Boolean(scanComplementProduct)}
+        product={scanComplementProduct}
+        groups={complementGroups}
+        onClose={() => setScanComplementProduct(null)}
+        onConfirm={({ product, qty, complements, notes: itemNotes }) => {
+          handleAddProduct(product, { qty, complements, notes: itemNotes });
+          setScanComplementProduct(null);
+        }}
+      />
 
     </>
   );
