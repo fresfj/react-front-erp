@@ -303,6 +303,8 @@ export function PosCheckoutView({ standalone = false }: PosCheckoutViewProps) {
           )
         );
       }
+      setCashChecked(true);
+      setSessionSalesLoading(false);
     }
   }, [enterpriseId, t]);
 
