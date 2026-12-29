@@ -39,26 +39,44 @@ function openDb(): Promise<IDBDatabase> {
 const indexedDbStore: PosCatalogCacheStore = {
   async read(enterpriseId) {
     if (typeof indexedDB === 'undefined') return null;
-    const db = await openDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const request = tx.objectStore(STORE_NAME).get(enterpriseId);
-      request.onsuccess = () => {
-        const value = request.result as Product[] | undefined;
-        resolve(value ?? null);
-      };
-      request.onerror = () => reject(request.error);
-    });
+    let db: IDBDatabase | undefined;
+    try {
+      const connection = await openDb();
+      db = connection;
+      return await new Promise<Product[] | null>((resolve, reject) => {
+        const tx = connection.transaction(STORE_NAME, 'readonly');
+        const request = tx.objectStore(STORE_NAME).get(enterpriseId);
+        let result: Product[] | null = null;
+
+        request.onsuccess = () => {
+          const value = request.result as Product[] | undefined;
+          result = value ?? null;
+        };
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db?.close();
+    }
   },
   async write(enterpriseId, products) {
     if (typeof indexedDB === 'undefined') return;
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(products, enterpriseId);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    let db: IDBDatabase | undefined;
+    try {
+      const connection = await openDb();
+      db = connection;
+      await new Promise<void>((resolve, reject) => {
+        const tx = connection.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put(products, enterpriseId);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db?.close();
+    }
   },
 };
 
