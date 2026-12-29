@@ -61,6 +61,12 @@ import {
   updateProduct,
   deactivateProduct,
 } from 'src/api/firestore/products';
+import {
+  isLookupBarcode,
+  normalizeProductBarcode,
+  lookupOpenFoodFactsProduct,
+  buildOpenFoodFactsEmptyPatch,
+} from 'src/api/open-food-facts';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
@@ -197,6 +203,7 @@ export function ProductForm({ currentProduct }: Props) {
   );
   const [comboPickId, setComboPickId] = useState('');
   const [comboPickQty, setComboPickQty] = useState(1);
+  const [lookupLoading, setLookupLoading] = useState(false);
 
   const enterpriseId = user?.enterpriseId as string | undefined;
 
@@ -252,6 +259,7 @@ export function ProductForm({ currentProduct }: Props) {
     reset,
     watch,
     setValue,
+    getValues,
     handleSubmit,
     formState: { isSubmitting },
   } = methods;
@@ -382,6 +390,50 @@ export function ProductForm({ currentProduct }: Props) {
 
   const handleRemoveComboItem = (productId: string) => {
     setComboItems((prev) => prev.filter((i) => i.productId !== productId));
+  };
+
+  const handleLookupBarcode = async () => {
+    const ean = normalizeProductBarcode(getValues('ean') || '');
+    if (!isLookupBarcode(ean)) {
+      toast.error(t('products.lookupBarcodeInvalid'));
+      return;
+    }
+
+    setLookupLoading(true);
+    try {
+      const found = await lookupOpenFoodFactsProduct(ean);
+      if (!found) {
+        toast.error(t('products.lookupBarcodeNotFound'));
+        return;
+      }
+
+      const patch = buildOpenFoodFactsEmptyPatch(
+        {
+          name: getValues('name') || '',
+          sku: getValues('sku') || '',
+          description: getValues('description') || '',
+          imageUrl: getValues('imageUrl'),
+        },
+        found
+      );
+
+      if (patch.name !== undefined) setValue('name', patch.name, { shouldDirty: true });
+      if (patch.sku !== undefined) setValue('sku', patch.sku, { shouldDirty: true });
+      if (patch.description !== undefined) {
+        setValue('description', patch.description, { shouldDirty: true });
+      }
+      if (patch.imageUrl !== undefined) {
+        setValue('imageUrl', patch.imageUrl, { shouldDirty: true });
+      }
+
+      setValue('ean', ean, { shouldDirty: true });
+      toast.success(t('products.lookupBarcodeSuccess'));
+    } catch (error) {
+      console.error(error);
+      toast.error(t('products.lookupBarcodeError'));
+    } finally {
+      setLookupLoading(false);
+    }
   };
 
   const onSubmit = handleSubmit(async (data) => {
@@ -599,18 +651,33 @@ export function ProductForm({ currentProduct }: Props) {
               placeholder="Ex: ACA-MED-1L"
             />
 
-            <Field.Text
-              name="ean"
-              label="Código de Barras (EAN-13 / GTIN)"
-              placeholder="7890000000000"
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <Iconify icon="solar:qr-code-bold" sx={{ color: 'text.disabled' }} />
-                  </InputAdornment>
-                ),
-              }}
-            />
+            <Stack
+              spacing={1}
+              direction={{ xs: 'column', sm: 'row' }}
+              alignItems={{ sm: 'flex-start' }}
+            >
+              <Field.Text
+                name="ean"
+                label="Código de Barras (EAN-13 / GTIN)"
+                placeholder="7890000000000"
+                sx={{ flex: 1, minWidth: 0 }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Iconify icon="solar:qr-code-bold" sx={{ color: 'text.disabled' }} />
+                    </InputAdornment>
+                  ),
+                }}
+              />
+              <LoadingButton
+                variant="outlined"
+                loading={lookupLoading}
+                onClick={handleLookupBarcode}
+                sx={{ flexShrink: 0, mt: { sm: 1 } }}
+              >
+                {t('products.lookupBarcode')}
+              </LoadingButton>
+            </Stack>
 
             <Field.Text
               name="unit"
