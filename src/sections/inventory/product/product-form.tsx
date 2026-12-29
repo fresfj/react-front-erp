@@ -52,6 +52,10 @@ import { listSuppliers } from 'src/api/firestore/suppliers';
 import { uploadProductImage } from 'src/api/firestore/storage';
 import { listProductCategories } from 'src/api/firestore/product-categories';
 import {
+  buildEanCheckIdentifierUrl,
+  buildOpenFoodFactsProductUrl,
+} from 'src/api/ean-consult-urls';
+import {
   listComplementGroups,
   syncProductComplementLinks,
 } from 'src/api/firestore/product-complements';
@@ -88,6 +92,8 @@ import { useAuthContext } from 'src/auth/hooks';
 import { sanitizeRecipeItems } from './recipe-cost';
 import { ProductRecipeSection } from './product-recipe-section';
 import { formatComplementRuleSummary } from './complement-rules';
+import { resolveLookupCategory } from './product-category-fallback';
+import { ProductBarcodeScanDialog } from './product-barcode-scan-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -205,6 +211,8 @@ export function ProductForm({ currentProduct }: Props) {
   const [comboPickQty, setComboPickQty] = useState(1);
   const [lookupLoading, setLookupLoading] = useState(false);
 
+  const scanDialog = useBoolean();
+
   const enterpriseId = user?.enterpriseId as string | undefined;
 
   const defaultValues = useMemo<ProductSchemaType>(
@@ -265,6 +273,8 @@ export function ProductForm({ currentProduct }: Props) {
   } = methods;
 
   const productType = watch('type') as ProductType;
+  const watchedEan = watch('ean') || '';
+  const canConsultEan = isLookupBarcode(normalizeProductBarcode(watchedEan));
   const watchedCategory = watch('category');
   const watchedSupplierId = watch('supplierId');
   const watchedSalePrice = watch('salePrice');
@@ -392,13 +402,14 @@ export function ProductForm({ currentProduct }: Props) {
     setComboItems((prev) => prev.filter((i) => i.productId !== productId));
   };
 
-  const handleLookupBarcode = async () => {
-    const ean = normalizeProductBarcode(getValues('ean') || '');
+  const lookupBarcode = async (raw: string) => {
+    const ean = normalizeProductBarcode(raw);
     if (!isLookupBarcode(ean)) {
       toast.error(t('products.lookupBarcodeInvalid'));
       return;
     }
 
+    setValue('ean', ean, { shouldDirty: true });
     setLookupLoading(true);
     try {
       const found = await lookupOpenFoodFactsProduct(ean);
@@ -430,7 +441,16 @@ export function ProductForm({ currentProduct }: Props) {
         setValue('imageUrl', patch.imageUrl, { shouldDirty: true, shouldValidate: true });
       }
 
-      setValue('ean', ean, { shouldDirty: true });
+      const nextCategory = resolveLookupCategory({
+        currentCategory: getValues('category'),
+        options: categoryOptions,
+        isEdit: Boolean(currentProduct),
+        savedCategory: currentProduct?.category,
+      });
+      if (nextCategory) {
+        setValue('category', nextCategory, { shouldDirty: true, shouldValidate: true });
+      }
+
       toast.success(t('products.lookupBarcodeSuccess'));
     } catch (error) {
       console.error(error);
@@ -438,6 +458,28 @@ export function ProductForm({ currentProduct }: Props) {
     } finally {
       setLookupLoading(false);
     }
+  };
+
+  const handleLookupBarcode = () => {
+    scanDialog.onTrue();
+  };
+
+  const openConsultUrl = (url: string | null) => {
+    if (!url) return;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleConsultEanCheck = () => {
+    openConsultUrl(buildEanCheckIdentifierUrl(watchedEan));
+  };
+
+  const handleConsultOpenFoodFacts = () => {
+    openConsultUrl(buildOpenFoodFactsProductUrl(watchedEan));
+  };
+
+  const handleScannedCode = (code: string) => {
+    scanDialog.onFalse();
+    lookupBarcode(code);
   };
 
   const onSubmit = handleSubmit(async (data) => {
@@ -655,16 +697,11 @@ export function ProductForm({ currentProduct }: Props) {
               placeholder="Ex: ACA-MED-1L"
             />
 
-            <Stack
-              spacing={1}
-              direction={{ xs: 'column', sm: 'row' }}
-              alignItems={{ sm: 'flex-start' }}
-            >
+            <Stack spacing={1.5} sx={{ gridColumn: { md: '1 / -1' } }}>
               <Field.Text
                 name="ean"
                 label="Código de Barras (EAN-13 / GTIN)"
                 placeholder="7890000000000"
-                sx={{ flex: 1, minWidth: 0 }}
                 InputProps={{
                   startAdornment: (
                     <InputAdornment position="start">
@@ -673,14 +710,35 @@ export function ProductForm({ currentProduct }: Props) {
                   ),
                 }}
               />
-              <LoadingButton
-                variant="outlined"
-                loading={lookupLoading}
-                onClick={handleLookupBarcode}
-                sx={{ flexShrink: 0, mt: { sm: 1 } }}
+              <Stack
+                spacing={1}
+                useFlexGap
+                flexWrap="wrap"
+                direction="row"
+                alignItems="center"
               >
-                {t('products.lookupBarcode')}
-              </LoadingButton>
+                <LoadingButton
+                  variant="outlined"
+                  loading={lookupLoading}
+                  onClick={handleLookupBarcode}
+                >
+                  {t('products.lookupBarcode')}
+                </LoadingButton>
+                <Button
+                  variant="outlined"
+                  disabled={!canConsultEan}
+                  onClick={handleConsultEanCheck}
+                >
+                  {t('products.consultEanCheck')}
+                </Button>
+                <Button
+                  variant="outlined"
+                  disabled={!canConsultEan}
+                  onClick={handleConsultOpenFoodFacts}
+                >
+                  {t('products.consultOpenFoodFacts')}
+                </Button>
+              </Stack>
             </Stack>
 
             <Field.Text
@@ -1321,6 +1379,15 @@ export function ProductForm({ currentProduct }: Props) {
     <>
       <Form methods={methods} onSubmit={onSubmit}>
         <Stack spacing={{ xs: 3, md: 5 }} sx={{ mx: 'auto', maxWidth: { xs: 720, xl: 880 } }}>
+          <Stack direction="row" justifyContent="flex-end">
+            <LoadingButton
+              variant="outlined"
+              loading={lookupLoading}
+              onClick={handleLookupBarcode}
+            >
+              {t('products.lookupBarcode')}
+            </LoadingButton>
+          </Stack>
           {renderDetails}
           {renderCatalogExtras}
           {productType === 'finished' && (
@@ -1387,6 +1454,12 @@ export function ProductForm({ currentProduct }: Props) {
             {t('products.deactivate')}
           </Button>
         }
+      />
+
+      <ProductBarcodeScanDialog
+        open={scanDialog.value}
+        onClose={scanDialog.onFalse}
+        onCode={handleScannedCode}
       />
     </>
   );

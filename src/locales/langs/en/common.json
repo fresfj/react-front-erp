@@ -777,6 +777,12 @@
     "lookupBarcodeNotFound": "Product not found on Open Food Facts",
     "lookupBarcodeError": "Could not look up the barcode",
     "lookupBarcodeSuccess": "Fields filled from the barcode. Review before saving.",
+    "scanTitle": "Scan barcode",
+    "scanHint": "Point the camera at the barcode. Typing or a USB scanner also works.",
+    "scanManualPlaceholder": "Type or scan the code",
+    "scanUse": "Use",
+    "consultEanCheck": "Validate on EAN Check",
+    "consultOpenFoodFacts": "View on Open Food Facts",
     "types": {
       "raw": "Raw material",
       "finished": "Finished"

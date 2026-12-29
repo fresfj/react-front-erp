@@ -24,11 +24,9 @@ import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { ConfirmDialog } from 'src/components/custom-dialog';
 
-import {
-  canRequestPosCamera,
-  requestPosCameraStream,
-  resolvePosCameraErrorKey,
-} from './pos-camera-access';
+import { attachBarcodeCameraScan } from 'src/sections/shared/barcode-camera-scan';
+
+import { resolvePosCameraErrorKey } from './pos-camera-access';
 
 // ----------------------------------------------------------------------
 
@@ -51,12 +49,6 @@ type Props = {
   onDecrease: (rowKey: string) => void;
   onClear: () => void;
 };
-
-type BarcodeDetectorInstance = {
-  detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>;
-};
-
-type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDetectorInstance;
 
 // ----------------------------------------------------------------------
 
@@ -119,97 +111,23 @@ export function PosBarcodeScanDialog({
 
       if (!el || !open) return;
 
-      const videoEl = el;
-
-      let cancelled = false;
-      let intervalId: number | null = null;
-      let zxingControls: { stop: () => void } | null = null;
-
-      async function start() {
-        try {
-          if (
-            !canRequestPosCamera({
-              isSecureContext: window.isSecureContext,
-              mediaDevices: navigator.mediaDevices,
-            })
-          ) {
-            toast.error(t('pos.scanCameraInsecure'));
-            return;
-          }
-
-          // Ask camera before any dynamic import so iOS Safari keeps the user gesture.
-          const stream = await requestPosCameraStream();
-          if (cancelled) {
-            stream.getTracks().forEach((track) => track.stop());
-            return;
-          }
-          videoEl.srcObject = stream;
-          await videoEl.play().catch(() => {});
-          if (cancelled) return;
-
-          if ('BarcodeDetector' in window) {
-            const Detector = (
-              window as unknown as { BarcodeDetector: BarcodeDetectorCtor }
-            ).BarcodeDetector;
-            const detector = new Detector({
-              formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39'],
-            });
-
-            intervalId = window.setInterval(async () => {
-              if (pausedRef.current || !videoRef.current || videoRef.current.readyState < 2) return;
-              const codes = await detector.detect(videoRef.current);
-              const raw = codes[0]?.rawValue?.trim();
-              if (raw) onCodeRef.current(raw, 'camera');
-              else onCameraIdleRef.current();
-            }, 250);
-            return;
-          }
-
-          const { BrowserMultiFormatReader } = await import('@zxing/browser');
-          if (cancelled) return;
-
-          const reader = new BrowserMultiFormatReader();
-          zxingControls = await reader.decodeFromStream(stream, videoEl, (result) => {
-            if (pausedRef.current) return;
-            const text = result?.getText()?.trim();
-            if (text) onCodeRef.current(text, 'camera');
-            else onCameraIdleRef.current();
-          });
-          if (cancelled) {
-            zxingControls?.stop();
-            const media = videoEl.srcObject as MediaStream | null;
-            media?.getTracks().forEach((track) => track.stop());
-            videoEl.srcObject = null;
-            zxingControls = null;
-          }
-        } catch (error) {
-          if (!cancelled) {
-            toast.error(
-              t(
-                resolvePosCameraErrorKey(error, {
-                  isSecureContext: window.isSecureContext,
-                })
-              )
-            );
-          }
-        }
-      }
-
-      start();
-
-      // Store cleanup on the element so we can run it on dialog close / unmount.
-      // We piggyback the teardown on the ref callback's closure.
-      const cleanup = () => {
-        cancelled = true;
-        if (intervalId !== null) window.clearInterval(intervalId);
-        zxingControls?.stop();
-        const media = videoEl.srcObject as MediaStream | null;
-        media?.getTracks().forEach((track) => track.stop());
-        videoEl.srcObject = null;
-      };
+      const stop = attachBarcodeCameraScan(el, {
+        isPaused: () => pausedRef.current,
+        onCode: (code) => onCodeRef.current(code, 'camera'),
+        onIdle: () => onCameraIdleRef.current(),
+        onError: (error) => {
+          toast.error(
+            t(
+              resolvePosCameraErrorKey(error, {
+                isSecureContext: window.isSecureContext,
+              })
+            )
+          );
+        },
+      });
 
       // Return cleanup via a module-level WeakMap so the effect can find it.
-      cleanupRegistry.set(videoEl, cleanup);
+      cleanupRegistry.set(el, stop);
     },
     [open, stopCameraForElement, t]
   );
@@ -338,7 +256,6 @@ export function PosBarcodeScanDialog({
           <Box sx={{ px: 2, pt: 2, pb: 1 }}>
             <TextField
               fullWidth
-              size="small"
               autoFocus
               inputRef={manualRef}
               placeholder={t('pos.scanManualPlaceholder')}
@@ -409,7 +326,7 @@ export function PosBarcodeScanDialog({
                         onClick={() => onDecrease(row.key)}
                         sx={{ border: 1, borderColor: 'divider', borderRadius: 1 }}
                       >
-                        <Iconify icon="mingcute:minus-line" width={16} />
+                        <Iconify icon="eva:minus-fill" width={16} />
                       </IconButton>
 
                       <Typography variant="body2" sx={{ minWidth: 20, textAlign: 'center' }}>

@@ -777,6 +777,12 @@
     "lookupBarcodeNotFound": "Producto no encontrado en Open Food Facts",
     "lookupBarcodeError": "No se pudo consultar el código de barras",
     "lookupBarcodeSuccess": "Datos completados a partir del código de barras. Revise antes de guardar.",
+    "scanTitle": "Leer código de barras",
+    "scanHint": "Apunte la cámara al código. También puede escribirlo o usar el lector USB.",
+    "scanManualPlaceholder": "Escriba o lea el código",
+    "scanUse": "Usar",
+    "consultEanCheck": "Validar en EAN Check",
+    "consultOpenFoodFacts": "Ver en Open Food Facts",
     "types": {
       "raw": "Insumo",
       "finished": "Acabado"

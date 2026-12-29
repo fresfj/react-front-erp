@@ -168,7 +168,7 @@ export function ProductRecipeSection({
             <Iconify icon={open ? 'eva:arrow-ios-upward-fill' : 'eva:arrow-ios-downward-fill'} />
           </IconButton>
         }
-        sx={{ mb: open ? 2 : 0 }}
+        sx={{ mb: 3 }}
       />
 
       <Collapse in={open}>
@@ -185,7 +185,6 @@ export function ProductRecipeSection({
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems="flex-start">
               <Autocomplete
                 fullWidth
-                size="small"
                 options={sortedCandidates}
                 value={selectedCandidate}
                 onChange={(_, next) => setSelectedCandidate(next)}
@@ -211,7 +210,6 @@ export function ProductRecipeSection({
               />
 
               <TextField
-                size="small"
                 label={t('productionBom.recipe.qtyPerUnit', { defaultValue: 'Qtd / un' })}
                 value={qtyInput}
                 onChange={(e) => setQtyInput(e.target.value)}
@@ -238,7 +236,7 @@ export function ProductRecipeSection({
                 onClick={handleAdd}
                 disabled={!selectedCandidate || !(Number(qtyInput) > 0)}
                 startIcon={<Iconify icon="mingcute:add-line" />}
-                sx={{ height: 40, flexShrink: 0 }}
+                sx={{ height: 56, flexShrink: 0 }}
               >
                 {t('productionBom.recipe.add', { defaultValue: 'Adicionar' })}
               </Button>
@@ -288,7 +286,6 @@ export function ProductRecipeSection({
 
                     <Stack direction="row" spacing={1.5} alignItems="center">
                       <TextField
-                        size="small"
                         type="number"
                         defaultValue={line.qtyPerUnit}
                         key={`${line.ingredientId}-${line.qtyPerUnit}`}
