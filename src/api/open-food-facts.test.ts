@@ -75,6 +75,33 @@ describe('lookupOpenFoodFactsProduct', () => {
     });
   });
 
+  it('maps product_name when product_name_pt is absent', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          status: 1,
+          product: {
+            code: '7891000248768',
+            product_name: 'KitKat',
+            brands: 'Nestlé',
+            quantity: '41.5 g',
+            image_front_url: 'https://images.openfoodfacts.org/kitkat.jpg',
+          },
+        }),
+      })
+    );
+
+    await expect(lookupOpenFoodFactsProduct('7891000248768')).resolves.toEqual({
+      ean: '7891000248768',
+      name: 'KitKat',
+      brands: 'Nestlé',
+      quantity: '41.5 g',
+      imageUrl: 'https://images.openfoodfacts.org/kitkat.jpg',
+    });
+  });
+
   it('returns null when status is 0', async () => {
     vi.stubGlobal(
       'fetch',

@@ -417,13 +417,17 @@ export function ProductForm({ currentProduct }: Props) {
         found
       );
 
-      if (patch.name !== undefined) setValue('name', patch.name, { shouldDirty: true });
-      if (patch.sku !== undefined) setValue('sku', patch.sku, { shouldDirty: true });
+      if (patch.name !== undefined) {
+        setValue('name', patch.name, { shouldDirty: true, shouldValidate: true });
+      }
+      if (patch.sku !== undefined) {
+        setValue('sku', patch.sku, { shouldDirty: true, shouldValidate: true });
+      }
       if (patch.description !== undefined) {
-        setValue('description', patch.description, { shouldDirty: true });
+        setValue('description', patch.description, { shouldDirty: true, shouldValidate: true });
       }
       if (patch.imageUrl !== undefined) {
-        setValue('imageUrl', patch.imageUrl, { shouldDirty: true });
+        setValue('imageUrl', patch.imageUrl, { shouldDirty: true, shouldValidate: true });
       }
 
       setValue('ean', ean, { shouldDirty: true });
