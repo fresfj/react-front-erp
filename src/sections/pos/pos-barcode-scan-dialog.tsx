@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -54,7 +54,7 @@ type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDete
 
 // ----------------------------------------------------------------------
 
-export function PosBarcodeScandialog({
+export function PosBarcodeScanDialog({
   open,
   paused,
   rows,
@@ -71,15 +71,46 @@ export function PosBarcodeScandialog({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const manualRef = useRef<HTMLInputElement | null>(null);
+  const pausedRef = useRef(paused);
+  const onCodeRef = useRef(onCode);
+  const onCameraIdleRef = useRef(onCameraIdle);
   const [manualCode, setManualCode] = useState('');
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+
+  pausedRef.current = paused;
+  onCodeRef.current = onCode;
+  onCameraIdleRef.current = onCameraIdle;
+
+  const stopCameraForElement = useCallback((el: HTMLVideoElement) => {
+    const cleanup = cleanupRegistry.get(el);
+    cleanup?.();
+    cleanupRegistry.delete(el);
+  }, []);
+
+  useEffect(() => {
+    if (!open && videoRef.current) {
+      stopCameraForElement(videoRef.current);
+    }
+    return () => {
+      if (videoRef.current) {
+        stopCameraForElement(videoRef.current);
+      }
+    };
+  }, [open, stopCameraForElement]);
 
   // ── Camera effect ────────────────────────────────────────────────────
   const handleVideoRef = useCallback(
     (el: HTMLVideoElement | null) => {
+      const prev = videoRef.current;
       videoRef.current = el;
 
+      if (prev && prev !== el) {
+        stopCameraForElement(prev);
+      }
+
       if (!el || !open) return;
+
+      const videoEl = el;
 
       let cancelled = false;
       let intervalId: number | null = null;
@@ -87,7 +118,7 @@ export function PosBarcodeScandialog({
 
       async function start() {
         try {
-          if ('BarcodeDetector' in window && el) {
+          if ('BarcodeDetector' in window) {
             const stream = await navigator.mediaDevices.getUserMedia({
               video: { facingMode: 'environment' },
               audio: false,
@@ -96,8 +127,8 @@ export function PosBarcodeScandialog({
               stream.getTracks().forEach((track) => track.stop());
               return;
             }
-            el.srcObject = stream;
-            await el.play().catch(() => {});
+            videoEl.srcObject = stream;
+            await videoEl.play().catch(() => {});
 
             const Detector = (
               window as unknown as { BarcodeDetector: BarcodeDetectorCtor }
@@ -107,25 +138,25 @@ export function PosBarcodeScandialog({
             });
 
             intervalId = window.setInterval(async () => {
-              if (paused || !videoRef.current || videoRef.current.readyState < 2) return;
+              if (pausedRef.current || !videoRef.current || videoRef.current.readyState < 2) return;
               const codes = await detector.detect(videoRef.current);
               const raw = codes[0]?.rawValue?.trim();
-              if (raw) onCode(raw, 'camera');
-              else onCameraIdle();
+              if (raw) onCodeRef.current(raw, 'camera');
+              else onCameraIdleRef.current();
             }, 250);
             return;
           }
 
           const { BrowserMultiFormatReader } = await import('@zxing/browser');
           const reader = new BrowserMultiFormatReader();
-          zxingControls = await reader.decodeFromVideoDevice(
-            undefined,
-            el ?? undefined,
+          zxingControls = await reader.decodeFromConstraints(
+            { video: { facingMode: 'environment' }, audio: false },
+            videoEl,
             (result) => {
-              if (paused) return;
+              if (pausedRef.current) return;
               const text = result?.getText()?.trim();
-              if (text) onCode(text, 'camera');
-              else onCameraIdle();
+              if (text) onCodeRef.current(text, 'camera');
+              else onCameraIdleRef.current();
             }
           );
         } catch {
@@ -141,27 +172,24 @@ export function PosBarcodeScandialog({
         cancelled = true;
         if (intervalId !== null) window.clearInterval(intervalId);
         zxingControls?.stop();
-        const media = el.srcObject as MediaStream | null;
+        const media = videoEl.srcObject as MediaStream | null;
         media?.getTracks().forEach((track) => track.stop());
-        el.srcObject = null;
+        videoEl.srcObject = null;
       };
 
       // Return cleanup via a module-level WeakMap so the effect can find it.
-      cleanupRegistry.set(el, cleanup);
+      cleanupRegistry.set(videoEl, cleanup);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [open]
+    [open, stopCameraForElement, t]
   );
 
   // ── Handle dialog close: stop camera ────────────────────────────────
   const handleClose = useCallback(() => {
     if (videoRef.current) {
-      const cleanup = cleanupRegistry.get(videoRef.current);
-      cleanup?.();
-      cleanupRegistry.delete(videoRef.current);
+      stopCameraForElement(videoRef.current);
     }
     onClose();
-  }, [onClose]);
+  }, [onClose, stopCameraForElement]);
 
   // ── Manual submit ────────────────────────────────────────────────────
   const handleManualSubmit = () => {
