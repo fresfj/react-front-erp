@@ -28,7 +28,9 @@ import { useRouter, usePathname } from 'src/routes/hooks';
 import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 
 import { AUTH } from 'src/lib/firebase';
+import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
+import { useSoundContext } from 'src/contexts/sound-context';
 import {
   switchUserSessionCf,
   returnFromUserSwitchCf,
@@ -72,6 +74,8 @@ export function AccountDrawer({ data = [], sx, ...other }: AccountDrawerProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { user } = useAuthContext();
+  const { soundEnabled, setSoundEnabled, play } = useSoundContext();
+  const { t } = useTranslate('common');
 
   const enterpriseId = user?.enterpriseId as string | undefined;
   const currentUid = (user?.uid || user?.id) as string | undefined;
@@ -331,6 +335,32 @@ export function AccountDrawer({ data = [], sx, ...other }: AccountDrawerProps) {
               borderBottom: `dashed 1px ${theme.vars.palette.divider}`,
             }}
           >
+            <MenuItem
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) play('success');
+              }}
+              sx={{
+                py: 1,
+                color: 'text.secondary',
+                '& svg': { width: 24, height: 24 },
+                '&:hover': { color: 'text.primary' },
+              }}
+            >
+              <Iconify
+                icon={
+                  soundEnabled ? 'solar:volume-loud-bold-duotone' : 'solar:volume-cross-bold-duotone'
+                }
+              />
+
+              <Box component="span" sx={{ ml: 2 }}>
+                {soundEnabled
+                  ? t('sound.active', { defaultValue: 'Som ativo' })
+                  : t('sound.disabled', { defaultValue: 'Som desativado' })}
+              </Box>
+            </MenuItem>
+
             {data.map((option) => {
               const rootLabel = pathname.includes('/dashboard') ? 'Home' : 'Dashboard';
 

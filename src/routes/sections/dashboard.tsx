@@ -303,6 +303,7 @@ export const dashboardRoutes = [
           },
         ],
       },
+      { path: 'printer', element: <Navigate to={paths.dashboard.account.fiscal} replace /> },
       {
         path: 'enterprises',
         element: (

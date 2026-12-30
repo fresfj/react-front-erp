@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography';
 import DialogContent from '@mui/material/DialogContent';
 
 import { useTranslate } from 'src/locales';
+import { printTicketWithSelectedPrinter } from 'src/lib/printer/printer-connection';
 
 import { Label } from 'src/components/label';
 import { Iconify } from 'src/components/iconify';
@@ -58,7 +59,9 @@ export function OrderTicketPrintDialog({
   }, [open, config.defaultPrintMode]);
 
   const handlePrint = useCallback(() => {
-    window.print();
+    printTicketWithSelectedPrinter({ elementId: 'order-ticket-print-area' }).catch(() => {
+      window.print();
+    });
   }, []);
 
   useEffect(() => {
@@ -72,7 +75,9 @@ export function OrderTicketPrintDialog({
 
     window.addEventListener('afterprint', handleAfterPrint, { once: true });
     const timer = window.setTimeout(() => {
-      window.print();
+      printTicketWithSelectedPrinter({ elementId: 'order-ticket-print-area' }).catch(() => {
+        window.print();
+      });
     }, 180);
 
     return () => {

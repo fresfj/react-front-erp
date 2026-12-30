@@ -32,7 +32,9 @@ import { useBoolean } from 'src/hooks/use-boolean';
 import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 
 import { useTranslate } from 'src/locales';
+import { playSound } from 'src/lib/sound/play-sound';
 import { updateEnterpriseSettings } from 'src/api/firestore/platform';
+import { printTicketWithSelectedPrinter } from 'src/lib/printer/printer-connection';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
@@ -47,6 +49,8 @@ import {
   resolveOrderTicketConfig,
   countActiveSectionFields,
 } from 'src/sections/pos/order-ticket/order-ticket-config';
+
+import { PrinterSearchDialog } from './printer-search-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -146,6 +150,7 @@ export function OrderTicketConfigCard({ enterprise, enterpriseId, canEdit }: Pro
   const [expandedSection, setExpandedSection] = useState<OrderTicketSectionId | null>('items');
   const [saving, setSaving] = useState(false);
   const [printingTest, setPrintingTest] = useState(false);
+  const printerSearch = useBoolean();
 
   useEffect(() => {
     setConfig(resolveOrderTicketConfig(enterprise?.orderTicketConfig));
@@ -224,12 +229,14 @@ export function OrderTicketConfigCard({ enterprise, enterpriseId, canEdit }: Pro
     setSaving(true);
     try {
       await updateEnterpriseSettings(enterpriseId, { orderTicketConfig: config });
+      playSound('success');
       toast.success(
         t('orderTicket.config.saveSuccess', {
           defaultValue: 'Configuração da Notinha salva com sucesso!',
         })
       );
     } catch (error) {
+      playSound('error');
       toast.error(
         getFirebaseErrorMessage(
           error,
@@ -246,7 +253,27 @@ export function OrderTicketConfigCard({ enterprise, enterpriseId, canEdit }: Pro
     const cleanup = () => setPrintingTest(false);
     window.addEventListener('afterprint', cleanup, { once: true });
     window.setTimeout(() => {
-      window.print();
+      printTicketWithSelectedPrinter({ elementId: 'order-ticket-preview-print-area' })
+        .then((result) => {
+          if (result.fallbackToDriver) {
+            toast.info(
+              t('printer.print.fallbackDriver', {
+                defaultValue:
+                  'Não foi possível enviar para a impressora térmica. Abrindo o driver do computador.',
+              })
+            );
+          }
+          if (result.used !== 'driver') {
+            cleanup();
+            toast.success(
+              t('printer.print.sent', { defaultValue: 'Cupom enviado para a impressora.' })
+            );
+          }
+        })
+        .catch(() => {
+          cleanup();
+          toast.error(t('printer.print.error', { defaultValue: 'Falha ao imprimir o cupom.' }));
+        });
     }, 120);
   };
 
@@ -599,8 +626,16 @@ export function OrderTicketConfigCard({ enterprise, enterpriseId, canEdit }: Pro
               })}
             </Stack>
 
-            {canEdit && (
-              <Stack direction="row" justifyContent="flex-end" spacing={1.5}>
+            <Stack direction="row" justifyContent="flex-end" spacing={1.5} flexWrap="wrap">
+              <Button
+                variant="outlined"
+                color="inherit"
+                startIcon={<Iconify icon="solar:printer-minimalistic-bold" />}
+                onClick={printerSearch.onTrue}
+              >
+                {t('orderTicket.config.configurePrinter', { defaultValue: 'Configurar Impressora' })}
+              </Button>
+              {canEdit && (
                 <LoadingButton
                   variant="contained"
                   loading={saving}
@@ -609,8 +644,8 @@ export function OrderTicketConfigCard({ enterprise, enterpriseId, canEdit }: Pro
                 >
                   {t('orderTicket.config.save', { defaultValue: 'Salvar Notinha' })}
                 </LoadingButton>
-              </Stack>
-            )}
+              )}
+            </Stack>
           </Stack>
 
           {/* Right Column: Live Preview */}
@@ -682,6 +717,12 @@ export function OrderTicketConfigCard({ enterprise, enterpriseId, canEdit }: Pro
           </Stack>
         </Box>
       </Collapse>
+
+      <PrinterSearchDialog
+        open={printerSearch.value}
+        onClose={printerSearch.onFalse}
+        onSelected={() => printerSearch.onFalse()}
+      />
     </Card>
   );
 }

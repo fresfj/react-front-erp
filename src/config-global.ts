@@ -36,6 +36,8 @@ export type ConfigValue = {
      * Register the UUID in Firebase Console → App Check → Manage debug tokens.
      */
     appCheckDebugToken: string;
+    /** Public Web Push VAPID key. Empty disables FCM token registration. */
+    vapidKey: string;
   };
   dateformat: {
     formatDateBdd: string;
@@ -77,6 +79,7 @@ export const CONFIG: ConfigValue = {
     measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID ?? '',
     appCheckSiteKey: import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY ?? '',
     appCheckDebugToken: import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN ?? '',
+    vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY ?? '',
   },
   dateformat: {
     formatDateBdd: import.meta.env.VITE_FORMAT_DATE_BD ?? '',

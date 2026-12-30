@@ -59,6 +59,7 @@
     "accountPassword": "Cambiar contraseña",
     "accountCompany": "Empresa",
     "accountFiscal": "Fiscal",
+    "accountPrinter": "Impresora",
     "accountOnlineStore": "Tienda online",
     "accountBilling": "Suscripción",
     "plans": "Planes",
@@ -1490,7 +1491,8 @@
       "resetDone": "Perfil restaurado. Haz clic en Guardar Comanda para aplicar.",
       "save": "Guardar Comanda",
       "saveSuccess": "¡Configuración de comanda guardada!",
-      "saveError": "Error al guardar la configuración de comanda"
+      "saveError": "Error al guardar la configuración de comanda",
+      "configurePrinter": "Configurar impresora"
     },
     "profiles": {
       "delivery": "Copia Pedido / Repartidor",
@@ -1511,6 +1513,86 @@
       "print": "Imprimir",
       "cutLine": "Corte térmico — Copia Cocina"
     }
+  },
+  "printer": {
+    "title": "Impresora",
+    "subtitle": "Conecte una vez. Luego imprima cada cuenta con un toque.",
+    "connected": "Impresora conectada.",
+    "saved": {
+      "title": "Impresora guardada",
+      "verified": "Verificada en cada impresión",
+      "searchAnother": "Buscar otra impresora"
+    },
+    "kinds": {
+      "bluetooth": "Bluetooth",
+      "bluetoothHint": "Impresoras portátiles de 58mm",
+      "usb": "Cable USB",
+      "usbHint": "Impresoras de mostrador",
+      "driver": "Impresora instalada",
+      "driverHint": "Controlador del computador"
+    },
+    "search": {
+      "title": "Buscar impresoras",
+      "subtitle": "Bluetooth · USB · Impresora instalada",
+      "usb": "Buscar impresora USB",
+      "paired": "Impresora del PC (Bluetooth emparejado / puerto COM)",
+      "pairedHint": "En el computador, las impresoras Bluetooth clásicas aparecen como puerto COM. Elija el puerto o use el controlador instalado.",
+      "driver": "Impresora del computador (controlador instalado)",
+      "ble": "Buscar impresora Bluetooth (BLE)",
+      "current": "Impresora actual",
+      "close": "Cerrar",
+      "usbSuccess": "Impresora USB conectada.",
+      "pairedSuccess": "Impresora Bluetooth/COM del computador conectada.",
+      "driverSuccess": "Impresora del computador seleccionada.",
+      "bleSuccess": "Impresora Bluetooth conectada."
+    },
+    "permissions": {
+      "title": "Permitir una vez",
+      "subheader": "Cada ítem desaparece después de permitirlo.",
+      "allow": "Permitir",
+      "allGranted": "Todos los permisos de este paso fueron concedidos.",
+      "camera": "Cámara",
+      "cameraHint": "Leer códigos de barras y productos",
+      "cameraGranted": "Cámara permitida.",
+      "notifications": "Notificaciones",
+      "notificationsHint": "Alertas de ventas y sincronización",
+      "notificationsGranted": "Notificaciones permitidas.",
+      "notificationsDenied": "Permiso de notificaciones denegado.",
+      "notificationsUnsupported": "Este navegador no admite notificaciones.",
+      "location": "Ubicación",
+      "locationHint": "Android necesita esto para encontrar impresoras cercanas",
+      "locationGranted": "Ubicación permitida.",
+      "locationDenied": "Permiso de ubicación denegado.",
+      "locationUnsupported": "Este navegador no admite ubicación."
+    },
+    "help": {
+      "title": "Ayuda y solución de problemas",
+      "step1": "Encienda la impresora y el Bluetooth del aparato.",
+      "step2": "Toque Buscar otra impresora y elija USB, Bluetooth o el controlador.",
+      "step3": "En Android, permita dispositivos cercanos y ubicación para encontrar impresoras."
+    },
+    "fallback": {
+      "serial": "USB/COM requiere Chrome o Edge en HTTPS/localhost. Aún puede usar el controlador instalado.",
+      "bluetooth": "Bluetooth BLE requiere Chrome o Edge en HTTPS/localhost. Aún puede usar el controlador instalado.",
+      "insecure": "USB y Bluetooth requieren HTTPS o localhost. La impresora instalada sigue disponible."
+    },
+    "print": {
+      "sent": "Cupón enviado a la impresora.",
+      "error": "Error al imprimir el cupón.",
+      "fallbackDriver": "No fue posible enviar a la impresora térmica. Abriendo el controlador del computador."
+    }
+  },
+  "sound": {
+    "enabled": "Sonidos activados",
+    "active": "Sonido activo",
+    "muted": "Sonido silenciado",
+    "disabled": "Sonido desactivado"
+  },
+  "tableAlert": {
+    "waiterCall": "La mesa {{table}} está llamando al mesero",
+    "billOnline": "La mesa {{table}} está pagando en línea",
+    "billTable": "La mesa {{table}} pidió la cuenta",
+    "waiting": "Esperando atención en la mesa"
   },
   "whatsappAttendance": {
     "autoReply": {

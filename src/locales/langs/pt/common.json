@@ -59,6 +59,7 @@
     "accountPassword": "Alterar senha",
     "accountCompany": "Empresa",
     "accountFiscal": "Fiscal",
+    "accountPrinter": "Impressora",
     "accountOnlineStore": "Loja online",
     "accountBilling": "Assinatura",
     "plans": "Planos",
@@ -1490,7 +1491,8 @@
       "resetDone": "Perfil restaurado para o padrão. Clique em Salvar Notinha para aplicar.",
       "save": "Salvar Notinha",
       "saveSuccess": "Configuração da Notinha salva com sucesso!",
-      "saveError": "Erro ao salvar configuração da Notinha"
+      "saveError": "Erro ao salvar configuração da Notinha",
+      "configurePrinter": "Configurar Impressora"
     },
     "profiles": {
       "delivery": "Via Pedido / Entregador",
@@ -1511,6 +1513,86 @@
       "print": "Imprimir",
       "cutLine": "Corte térmico — Via Cozinha"
     }
+  },
+  "printer": {
+    "title": "Impressora",
+    "subtitle": "Conecte uma vez. Depois, imprima cada conta com um toque.",
+    "connected": "Impressora conectada.",
+    "saved": {
+      "title": "Impressora salva",
+      "verified": "Verificada a cada impressão",
+      "searchAnother": "Buscar outra impressora"
+    },
+    "kinds": {
+      "bluetooth": "Bluetooth",
+      "bluetoothHint": "Impressoras portáteis de 58mm",
+      "usb": "Cabo USB",
+      "usbHint": "Impressoras de balcão",
+      "driver": "Impressora instalada",
+      "driverHint": "Driver do computador"
+    },
+    "search": {
+      "title": "Buscar impressoras",
+      "subtitle": "Bluetooth · USB · Impressora instalada",
+      "usb": "Buscar impressora USB",
+      "paired": "Impressora do PC (emparelhada por Bluetooth / porta COM)",
+      "pairedHint": "No computador, impressoras Bluetooth clássicas aparecem como porta COM. Escolha a porta correspondente ou use o driver já instalado.",
+      "driver": "Impressora do computador (driver instalado)",
+      "ble": "Procurar impressora Bluetooth (BLE)",
+      "current": "Impressora atual",
+      "close": "Fechar",
+      "usbSuccess": "Impressora USB conectada.",
+      "pairedSuccess": "Impressora Bluetooth/COM do computador conectada.",
+      "driverSuccess": "Impressora do computador selecionada.",
+      "bleSuccess": "Impressora Bluetooth conectada."
+    },
+    "permissions": {
+      "title": "Permitir uma vez",
+      "subheader": "Cada item desaparece após você permitir.",
+      "allow": "Permitir",
+      "allGranted": "Todas as permissões desta etapa foram concedidas.",
+      "camera": "Câmera",
+      "cameraHint": "Ler códigos de barras e produtos",
+      "cameraGranted": "Câmera permitida.",
+      "notifications": "Notificações",
+      "notificationsHint": "Alertas de vendas e sincronização",
+      "notificationsGranted": "Notificações permitidas.",
+      "notificationsDenied": "Permissão de notificações recusada.",
+      "notificationsUnsupported": "Este navegador não suporta notificações.",
+      "location": "Localização",
+      "locationHint": "O Android precisa disso para encontrar impressoras próximas",
+      "locationGranted": "Localização permitida.",
+      "locationDenied": "Permissão de localização recusada.",
+      "locationUnsupported": "Este navegador não suporta localização."
+    },
+    "help": {
+      "title": "Ajuda e solução de problemas",
+      "step1": "Ligue a impressora e o Bluetooth do aparelho.",
+      "step2": "Toque em Buscar outra impressora e escolha USB, Bluetooth ou o driver.",
+      "step3": "No Android, permita dispositivos próximos e localização para encontrar impressoras."
+    },
+    "fallback": {
+      "serial": "USB/COM exige Chrome ou Edge em HTTPS/localhost. Você ainda pode usar o driver instalado.",
+      "bluetooth": "Bluetooth BLE exige Chrome ou Edge em HTTPS/localhost. Você ainda pode usar o driver instalado.",
+      "insecure": "USB e Bluetooth exigem HTTPS ou localhost. A impressora instalada continua disponível."
+    },
+    "print": {
+      "sent": "Cupom enviado para a impressora.",
+      "error": "Falha ao imprimir o cupom.",
+      "fallbackDriver": "Não foi possível enviar para a impressora térmica. Abrindo o driver do computador."
+    }
+  },
+  "sound": {
+    "enabled": "Sons ativados",
+    "active": "Som ativo",
+    "muted": "Som mudo",
+    "disabled": "Som desativado"
+  },
+  "tableAlert": {
+    "waiterCall": "Mesa {{table}} está chamando o garçom",
+    "billOnline": "Mesa {{table}} está pagando online",
+    "billTable": "Mesa {{table}} pediu a conta",
+    "waiting": "Aguardando atendimento na mesa"
   },
   "whatsappAttendance": {
     "autoReply": {

@@ -38,6 +38,7 @@ import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { getEnterprise } from 'src/api/firestore/platform';
+import { readSoundEnabled } from 'src/lib/sound/sound-storage';
 import { getSale, issueSaleNfce } from 'src/api/firestore/sales';
 import {
   acceptOnlineOrderCf,
@@ -293,6 +294,7 @@ export function OnlineOrderListView() {
 
   const playBell = useCallback(() => {
     try {
+      if (!readSoundEnabled()) return;
       if (!bellAudioRef.current) {
         bellAudioRef.current = new Audio('/assets/sounds/bell.wav');
       }

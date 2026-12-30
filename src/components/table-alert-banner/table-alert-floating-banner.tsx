@@ -19,6 +19,15 @@ import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 import { varAlpha } from 'src/theme/styles';
 import { getEffectivePermissions } from 'src/api/firestore/members';
 import { subscribeTables, dismissTablePendingAlert } from 'src/api/firestore/tables';
+import {
+  listenForegroundStaffPush,
+  registerStaffPushNotifications,
+} from 'src/lib/table-alert/staff-push';
+import {
+  vibrateStaffDevice,
+  showStaffTableAlertNotification,
+  ensureStaffNotificationPermission,
+} from 'src/lib/table-alert/staff-table-alert';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
@@ -46,6 +55,7 @@ export function TableAlertFloatingBanner() {
   const router = useRouter();
   const { user } = useAuthContext();
   const enterpriseId = user?.enterpriseId as string | undefined;
+  const currentUid = (user?.uid || user?.id) as string | undefined;
 
   const perms = useMemo(
     () => getEffectivePermissions(user?.role, user?.permissions as string[] | undefined),
@@ -66,6 +76,42 @@ export function TableAlertFloatingBanner() {
   const seenIdsRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
+    if (!canMonitor || !enterpriseId || !currentUid) return undefined;
+
+    let unsubPush: () => void = () => undefined;
+    let cancelled = false;
+
+    const enableAlerts = () => {
+      ensureStaffNotificationPermission()
+        .then((permission) => {
+          if (cancelled || permission !== 'granted') return undefined;
+          return registerStaffPushNotifications(enterpriseId, currentUid);
+        })
+        .catch(() => undefined);
+    };
+
+    window.addEventListener('pointerdown', enableAlerts, { once: true });
+    window.addEventListener('keydown', enableAlerts, { once: true });
+
+    listenForegroundStaffPush()
+      .then((unsub) => {
+        if (cancelled) {
+          unsub();
+          return;
+        }
+        unsubPush = unsub;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+      unsubPush();
+      window.removeEventListener('pointerdown', enableAlerts);
+      window.removeEventListener('keydown', enableAlerts);
+    };
+  }, [canMonitor, currentUid, enterpriseId]);
+
+  useEffect(() => {
     if (!canMonitor || !enterpriseId) {
       setAlerts([]);
       seenIdsRef.current = null;
@@ -81,9 +127,13 @@ export function TableAlertFloatingBanner() {
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
       if (seenIdsRef.current !== null) {
-        const hasNew = activeAlerts.some((a) => !seenIdsRef.current?.has(a.id));
-        if (hasNew) {
+        const fresh = activeAlerts.filter((a) => !seenIdsRef.current?.has(a.id));
+        if (fresh.length > 0) {
           playLoudOrderAlertSound();
+          vibrateStaffDevice();
+          fresh.forEach((alert) => {
+            showStaffTableAlertNotification(alert).catch(() => undefined);
+          });
         }
       }
       seenIdsRef.current = new Set(activeAlerts.map((a) => a.id));

@@ -1,3 +1,5 @@
+import { readSoundEnabled } from 'src/lib/sound/sound-storage';
+
 let sharedCtx: AudioContext | null = null;
 
 function getCtor(): typeof AudioContext | null {
@@ -29,6 +31,7 @@ export function unlockPosScanAudio(): void {
 }
 
 function beep(frequency: number, durationSec: number, gainValue: number) {
+  if (!readSoundEnabled()) return;
   const ctx = getCtx();
   if (!ctx) return;
   unlockPosScanAudio();

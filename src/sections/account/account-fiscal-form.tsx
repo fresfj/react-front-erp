@@ -39,6 +39,7 @@ import { Form, Field } from 'src/components/hook-form';
 
 import { useAuthContext } from 'src/auth/hooks';
 
+import { PrinterSettingsCard } from './printer-settings-card';
 import { OrderTicketConfigCard } from './order-ticket-config-card';
 
 // ----------------------------------------------------------------------
@@ -707,6 +708,10 @@ export function AccountFiscalForm() {
           enterpriseId={enterpriseId}
           canEdit={canEdit}
         />
+      </Box>
+
+      <Box sx={{ mt: 3, width: 1 }}>
+        <PrinterSettingsCard />
       </Box>
     </>
   );

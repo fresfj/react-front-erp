@@ -1,3 +1,5 @@
+import { readSoundEnabled } from 'src/lib/sound/sound-storage';
+
 export type AudioUnlockState = 'running' | 'suspended' | 'unsupported';
 
 type ToneSpec = {
@@ -131,6 +133,7 @@ async function playToneSequence(tones: ToneSpec[]): Promise<boolean> {
  * Sino agudo triplo bem audível para chegada de novo pedido na fila da cozinha / praça.
  */
 export function playNewOrderChime(): Promise<boolean> {
+  if (!readSoundEnabled()) return Promise.resolve(false);
   return playToneSequence([
     { frequency: 880, startOffsetSec: 0, durationSec: 0.16, gain: 0.24, type: 'triangle' },
     { frequency: 1108.73, startOffsetSec: 0.14, durationSec: 0.18, gain: 0.26, type: 'triangle' },
@@ -142,6 +145,7 @@ export function playNewOrderChime(): Promise<boolean> {
  * Campainha dupla ascendente para TV de Retirada e Entregadores quando pedido fica PRONTO.
  */
 export function playOrderReadyChime(): Promise<boolean> {
+  if (!readSoundEnabled()) return Promise.resolve(false);
   return playToneSequence([
     { frequency: 587.33, startOffsetSec: 0, durationSec: 0.2, gain: 0.24, type: 'sine' },
     { frequency: 880, startOffsetSec: 0.18, durationSec: 0.32, gain: 0.26, type: 'sine' },
@@ -154,6 +158,7 @@ export function playOrderReadyChime(): Promise<boolean> {
  * Anúncio falado opcional em PT-BR para TV de Retirada no balcão/salão.
  */
 export function announcePickupReady(code: string, customerName?: string): void {
+  if (!readSoundEnabled()) return;
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     const cleanCode = String(code || '').replace(/^#/, '').trim();

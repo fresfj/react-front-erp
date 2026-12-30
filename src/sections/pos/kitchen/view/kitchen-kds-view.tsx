@@ -29,6 +29,7 @@ import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { getEnterprise } from 'src/api/firestore/platform';
+import { useSoundContext } from 'src/contexts/sound-context';
 import {
   subscribeOnlineOrders,
   updateOnlineOrderStatusCf,
@@ -92,12 +93,12 @@ const DEMAND_CONFIG: Record<
 
 export function KitchenKdsView() {
   const { user } = useAuthContext();
+  const { soundEnabled, setSoundEnabled } = useSoundContext();
   const enterpriseId = user?.enterpriseId as string | undefined;
 
   const [enterprise, setEnterprise] = useState<Enterprise | null>(null);
   const [orders, setOrders] = useState<OnlineOrder[]>([]);
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [audioState, setAudioState] = useState<AudioUnlockState>('suspended');
   const [stationsDialogOpen, setStationsDialogOpen] = useState<boolean>(false);
   const [displayMenuAnchor, setDisplayMenuAnchor] = useState<HTMLElement | null>(null);

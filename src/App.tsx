@@ -10,6 +10,7 @@ import { CONFIG } from 'src/config-global';
 import { LocalizationProvider } from 'src/locales';
 import { I18nProvider } from 'src/locales/i18n-provider';
 import { ThemeProvider } from 'src/theme/theme-provider';
+import { SoundProvider } from 'src/contexts/sound-context';
 
 import { Snackbar } from 'src/components/snackbar';
 import { ProgressBar } from 'src/components/progress-bar';
@@ -50,12 +51,14 @@ export default function App() {
         <AuthProvider>
           <SettingsProvider settings={defaultSettings}>
             <ThemeProvider>
-              <MotionLazy>
-                <Snackbar />
-                <ProgressBar />
-                <EnterpriseSettingsShell />
-                <Router />
-              </MotionLazy>
+              <SoundProvider>
+                <MotionLazy>
+                  <Snackbar />
+                  <ProgressBar />
+                  <EnterpriseSettingsShell />
+                  <Router />
+                </MotionLazy>
+              </SoundProvider>
             </ThemeProvider>
           </SettingsProvider>
         </AuthProvider>

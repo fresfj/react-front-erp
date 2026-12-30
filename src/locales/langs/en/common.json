@@ -59,6 +59,7 @@
     "accountPassword": "Change password",
     "accountCompany": "Company",
     "accountFiscal": "Fiscal",
+    "accountPrinter": "Printer",
     "accountOnlineStore": "Online store",
     "accountBilling": "Subscription",
     "plans": "Plans",
@@ -1490,7 +1491,8 @@
       "resetDone": "Profile restored to default. Click Save Ticket to apply.",
       "save": "Save Ticket",
       "saveSuccess": "Order ticket settings saved!",
-      "saveError": "Failed to save order ticket settings"
+      "saveError": "Failed to save order ticket settings",
+      "configurePrinter": "Configure printer"
     },
     "profiles": {
       "delivery": "Order / Driver Copy",
@@ -1511,6 +1513,86 @@
       "print": "Print",
       "cutLine": "Thermal cut — Kitchen Copy"
     }
+  },
+  "printer": {
+    "title": "Printer",
+    "subtitle": "Connect once. Then print every ticket with one tap.",
+    "connected": "Printer connected.",
+    "saved": {
+      "title": "Saved printer",
+      "verified": "Verified on every print",
+      "searchAnother": "Find another printer"
+    },
+    "kinds": {
+      "bluetooth": "Bluetooth",
+      "bluetoothHint": "Portable 58mm printers",
+      "usb": "USB cable",
+      "usbHint": "Counter printers",
+      "driver": "Installed printer",
+      "driverHint": "Computer driver"
+    },
+    "search": {
+      "title": "Find printers",
+      "subtitle": "Bluetooth · USB · Installed printer",
+      "usb": "Find USB printer",
+      "paired": "PC printer (Bluetooth paired / COM port)",
+      "pairedHint": "On desktop, classic Bluetooth printers appear as a COM port. Pick the matching port or use the installed driver.",
+      "driver": "Computer printer (installed driver)",
+      "ble": "Search Bluetooth printer (BLE)",
+      "current": "Current printer",
+      "close": "Close",
+      "usbSuccess": "USB printer connected.",
+      "pairedSuccess": "Computer Bluetooth/COM printer connected.",
+      "driverSuccess": "Computer printer selected.",
+      "bleSuccess": "Bluetooth printer connected."
+    },
+    "permissions": {
+      "title": "Allow once",
+      "subheader": "Each item disappears after you allow it.",
+      "allow": "Allow",
+      "allGranted": "All permissions in this step were granted.",
+      "camera": "Camera",
+      "cameraHint": "Scan barcodes and products",
+      "cameraGranted": "Camera allowed.",
+      "notifications": "Notifications",
+      "notificationsHint": "Sales and sync alerts",
+      "notificationsGranted": "Notifications allowed.",
+      "notificationsDenied": "Notification permission denied.",
+      "notificationsUnsupported": "This browser does not support notifications.",
+      "location": "Location",
+      "locationHint": "Android needs this to find nearby printers",
+      "locationGranted": "Location allowed.",
+      "locationDenied": "Location permission denied.",
+      "locationUnsupported": "This browser does not support location."
+    },
+    "help": {
+      "title": "Help and troubleshooting",
+      "step1": "Turn on the printer and the device Bluetooth.",
+      "step2": "Tap Find another printer and choose USB, Bluetooth, or the driver.",
+      "step3": "On Android, allow nearby devices and location to find printers."
+    },
+    "fallback": {
+      "serial": "USB/COM requires Chrome or Edge on HTTPS/localhost. You can still use the installed driver.",
+      "bluetooth": "Bluetooth BLE requires Chrome or Edge on HTTPS/localhost. You can still use the installed driver.",
+      "insecure": "USB and Bluetooth require HTTPS or localhost. The installed printer remains available."
+    },
+    "print": {
+      "sent": "Ticket sent to the printer.",
+      "error": "Failed to print the ticket.",
+      "fallbackDriver": "Could not send to the thermal printer. Opening the computer driver."
+    }
+  },
+  "sound": {
+    "enabled": "Sounds enabled",
+    "active": "Sound on",
+    "muted": "Sound muted",
+    "disabled": "Sound off"
+  },
+  "tableAlert": {
+    "waiterCall": "Table {{table}} is calling the waiter",
+    "billOnline": "Table {{table}} is paying online",
+    "billTable": "Table {{table}} requested the bill",
+    "waiting": "Waiting for table service"
   },
   "whatsappAttendance": {
     "autoReply": {

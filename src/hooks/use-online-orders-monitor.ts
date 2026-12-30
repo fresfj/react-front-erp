@@ -7,6 +7,7 @@ import { paths } from 'src/routes/paths';
 
 import { fCurrency } from 'src/utils/format-number';
 
+import { readSoundEnabled } from 'src/lib/sound/sound-storage';
 import { getEffectivePermissions } from 'src/api/firestore/members';
 import { subscribeOnlineOrders } from 'src/api/firestore/online-orders';
 
@@ -43,6 +44,7 @@ function getAudioContext(): AudioContext | null {
  * para notificar imediatamente o admin/colaborador sobre novos pedidos online.
  */
 export function playLoudOrderAlertSound() {
+  if (!readSoundEnabled()) return;
   try {
     const ctx = getAudioContext();
     if (!ctx) return;

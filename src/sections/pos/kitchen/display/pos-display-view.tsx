@@ -20,6 +20,7 @@ import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 
 import { listProducts } from 'src/api/firestore/products';
 import { getEnterprise } from 'src/api/firestore/platform';
+import { useSoundContext } from 'src/contexts/sound-context';
 import {
   subscribeOnlineOrders,
   updateOnlineOrderStatusCf,
@@ -128,6 +129,7 @@ function savePrefs(enterpriseId: string, prefs: PosDisplayPrefs): void {
 
 export function PosDisplayView() {
   const { user } = useAuthContext();
+  const { soundEnabled, setSoundEnabled } = useSoundContext();
   const enterpriseId = user?.enterpriseId as string | undefined;
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -301,14 +303,14 @@ export function PosDisplayView() {
     if (newlyEntered.length === 0) return;
 
     if (prefs.mode === 'kitchen') {
-      if (prefs.soundEnabled) {
+      if (soundEnabled) {
         playNewOrderChime().catch(() => {});
       }
       return;
     }
 
     triggerHighlight(newlyEntered);
-    if (prefs.soundEnabled) {
+    if (soundEnabled) {
       playOrderReadyChime().catch(() => {});
     }
 
@@ -320,7 +322,7 @@ export function PosDisplayView() {
     }
   }, [
     prefs.mode,
-    prefs.soundEnabled,
+    soundEnabled,
     prefs.voiceEnabled,
     stationOrders,
     pickupData.ready,
@@ -568,19 +570,19 @@ export function PosDisplayView() {
             </Tooltip>
           )}
 
-          <Tooltip title={prefs.soundEnabled ? 'Som ativo' : 'Som mudo'}>
+          <Tooltip title={soundEnabled ? 'Som ativo' : 'Som mudo'}>
             <IconButton
               size="small"
-              color={prefs.soundEnabled ? 'success' : 'default'}
+              color={soundEnabled ? 'success' : 'default'}
               onClick={() => {
-                const next = !prefs.soundEnabled;
-                updatePrefs({ soundEnabled: next });
+                const next = !soundEnabled;
+                setSoundEnabled(next);
                 if (next) unlockKitchenAudio().catch(() => {});
               }}
               sx={{ border: (theme) => `1px solid ${theme.vars.palette.divider}` }}
             >
               <Iconify
-                icon={prefs.soundEnabled ? 'solar:volume-loud-bold' : 'solar:volume-cross-bold'}
+                icon={soundEnabled ? 'solar:volume-loud-bold' : 'solar:volume-cross-bold'}
                 width={18}
               />
             </IconButton>
@@ -610,7 +612,7 @@ export function PosDisplayView() {
       </Box>
 
       {/* Autoplay Unlock Banner */}
-      {prefs.soundEnabled && audioState === 'suspended' && (
+      {soundEnabled && audioState === 'suspended' && (
         <Box
           onClick={() => {
             unlockKitchenAudio()

@@ -7,6 +7,7 @@ const {
   dispatchEnterpriseWhatsappEvent,
 } = require('./whatsapp/whatsapp-service');
 const { recordOrderPlacedTelemetry } = require('./storefront-telemetry');
+const { sendTableAlertPush } = require('./table-alerts');
 const {
   sanitizeAiDiscoveryFlags,
   computeEffectiveProductPrice,
@@ -2404,6 +2405,11 @@ async function handleRequestTableAttention(enterpriseId, data) {
     tableNumber: String(tableData.number || ''),
     tableArea: tableData.area ? String(tableData.area) : null,
     sessionId: matchedSessDoc ? matchedSessDoc.id : null,
+    waiterUid: sess.waiterUid
+      ? String(sess.waiterUid)
+      : tableData.waiterUid
+        ? String(tableData.waiterUid)
+        : null,
     waiterName: sess.waiterName
       ? String(sess.waiterName)
       : tableData.waiterName
@@ -2433,6 +2439,9 @@ async function handleRequestTableAttention(enterpriseId, data) {
   }
 
   await matchedTableDoc.ref.update(tablePatch);
+  sendTableAlertPush(enterpriseId, alert).catch((error) => {
+    console.error('table alert push failed', error);
+  });
   return { alert };
 }
 
