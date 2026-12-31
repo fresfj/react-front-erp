@@ -150,14 +150,16 @@ export function TableCard({ table, openSessionsCount, tableTotal, onPress }: Pro
               backgroundColor: isOccupied
                 ? color.warning.lighter
                 : color.background.neutral,
-              borderRadius: tokens.radius.md,
+                borderRadius: tokens.radius.md,
+                borderWidth: hasAlert ? 1 : 0,
+                borderColor: hasAlert ? color.error.light : 'transparent',
             },
           ]}
         >
           <Text variant="subtitle1" style={{ color: totalColor, fontWeight: '800' }}>
             {formatMoney(tableTotal)}
           </Text>
-          <Text variant="caption" style={{ color: color.text.secondary, minHeight: 16 }}>
+          <Text variant="caption" ellipsizeMode="tail" numberOfLines={1} style={{ color: color.text.secondary, minHeight: 16 }}>
             {openSessionsCount > 0
               ? tableTotal > 0
                 ? `${openSessionsCount} ${t('tables.sessionCount')} · ${t('tables.totalWithFee')}`
@@ -191,9 +193,10 @@ const styles = StyleSheet.create({
     minHeight: 40,
   },
   totalBox: {
+    justifyContent: 'center',
     marginTop: 12,
     minHeight: 56,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 8,
   },
   wrapper: {

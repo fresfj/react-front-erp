@@ -49,6 +49,7 @@ import {
   hasSheetParams,
   resolveLiveTableSession,
 } from '@/lib/form-sheet-nav';
+import { formatPhoneBr, isCompletePhoneBr } from '@/lib/phone-br';
 import { loadReadCache } from '@/lib/read-cache';
 import { firstSearchParam } from '@/lib/route-params';
 import { addProductToTableCart, changeTableCartQty } from '@/lib/table-cart';
@@ -96,6 +97,10 @@ function TableMenuBody() {
   const [complementGroups, setComplementGroups] = useState<ComplementGroup[]>([]);
   const [groupsState, setGroupsState] = useState<GroupsLoadState>('loading');
   const [sendingOrder, setSendingOrder] = useState(false);
+  const [sessionPhoneDraft, setSessionPhoneDraft] = useState<{
+    sessionId: string;
+    value: string;
+  } | null>(null);
 
   const unsubTables = useRef<(() => void) | null>(null);
   const unsubSessions = useRef<(() => void) | null>(null);
@@ -104,6 +109,14 @@ function TableMenuBody() {
 
   const sessionId = paramSessionId;
   const menuSession = resolveLiveTableSession(sessions, tableId, sessionId);
+  const sessionPhoneIncomplete =
+    Boolean(menuSession) && !isCompletePhoneBr(menuSession?.customerPhone);
+  const sessionPhoneFill =
+    sessionPhoneDraft && sessionPhoneDraft.sessionId === menuSession?.id
+      ? sessionPhoneDraft.value
+      : formatPhoneBr(
+          isCompletePhoneBr(menuSession?.customerPhone) ? '' : menuSession?.customerPhone
+        );
 
   useEffect(() => {
     if (paramSessionId) {
@@ -202,6 +215,10 @@ function TableMenuBody() {
       Alert.alert(t('tables.error.cashClosed'));
       return;
     }
+    if (!isCompletePhoneBr(menuSession.customerPhone) && !isCompletePhoneBr(sessionPhoneFill)) {
+      Alert.alert(t('tables.error.phoneRequired'));
+      return;
+    }
     setSendingOrder(true);
     try {
       const submitItems = draft.cart.map(({ key: _key, ...rest }) => rest);
@@ -212,6 +229,9 @@ function TableMenuBody() {
         waiterName: user.displayName ?? 'Garçom',
         items: submitItems,
         notes: draft.notes.trim() || undefined,
+        customerPhone: isCompletePhoneBr(menuSession.customerPhone)
+          ? undefined
+          : sessionPhoneFill,
       });
       clearTableDraft(tableId);
       router.replace({
@@ -232,6 +252,7 @@ function TableMenuBody() {
     menuSession,
     sessionId,
     cashClosed,
+    sessionPhoneFill,
     t,
     router,
     tableId,
@@ -316,6 +337,29 @@ function TableMenuBody() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.body}
       >
+        {sessionPhoneIncomplete ? (
+          <View
+            style={{
+              paddingHorizontal: tokens.spacing.unit * 2,
+              paddingTop: tokens.spacing.unit * 2,
+            }}
+          >
+            <TextField
+              label={t('tables.customerPhone')}
+              value={sessionPhoneFill}
+              onChangeText={(v) =>
+                setSessionPhoneDraft({
+                  sessionId: menuSession?.id ?? '',
+                  value: formatPhoneBr(v),
+                })
+              }
+              placeholder="(91) 98888-7777"
+              keyboardType="phone-pad"
+              returnKeyType="done"
+            />
+          </View>
+        ) : null}
+
         <View style={styles.menuListContainer}>
           {canSelectMenuProduct(groupsState) && canSelectLiveMenuProducts(productsState) ? (
             <MenuList products={products} onSelectProduct={handleSelectProduct} />

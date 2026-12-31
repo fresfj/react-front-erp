@@ -681,3 +681,19 @@ export async function updateEnterpriseSettings(
   );
 }
 
+export function generateWaiterLoginQr(input: {
+  enterpriseId: string;
+  uid: string;
+  rotate?: boolean;
+}) {
+  return call<typeof input, { exists: true; payload: string }>('generateWaiterLoginQr', input);
+}
+
+export function getWaiterLoginQr(input: { enterpriseId: string; uid: string }) {
+  return call<typeof input, { exists: boolean; payload?: string }>('getWaiterLoginQr', input);
+}
+
+export function revokeWaiterLoginQr(input: { enterpriseId: string; uid: string }) {
+  return call<typeof input, { revoked: true }>('revokeWaiterLoginQr', input);
+}
+

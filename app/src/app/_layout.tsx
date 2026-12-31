@@ -204,6 +204,13 @@ export default function RootLayout() {
                 }}
               />
               <Stack.Screen
+                name="login-qr-scan"
+                options={{
+                  animation: 'default',
+                  presentation: 'fullScreenModal',
+                }}
+              />
+              <Stack.Screen
                 name="pos-customer"
                 options={{
                   ...FORM_SHEET_OPTIONS,

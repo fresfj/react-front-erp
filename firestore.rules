@@ -309,6 +309,10 @@ service cloud.firestore {
       );
     }
 
+    match /enterprises/{enterpriseId}/waiterLoginQr/{uid} {
+      allow read, write: if false;
+    }
+
     match /users/{userId} {
       allow read, write: if erpSignedIn() && request.auth.uid == userId;
     }
@@ -989,6 +993,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
     match /mcpRateLimits/{key} {
+      allow read, write: if false;
+    }
+
+    match /waiterLoginQrRateLimits/{id} {
       allow read, write: if false;
     }
 

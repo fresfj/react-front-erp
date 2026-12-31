@@ -52,6 +52,25 @@ function optStr(val: unknown): string | undefined {
   return String(val);
 }
 
+/** 10/11 national digits after stripping non-digits and optional leading 55 at 12/13 length. */
+function normalizeNationalPhone(raw: unknown): string {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+    digits = digits.slice(2);
+  }
+  return digits;
+}
+
+function isCompleteNationalPhone(raw: unknown): boolean {
+  const digits = normalizeNationalPhone(raw);
+  return digits.length === 10 || digits.length === 11;
+}
+
+function mapClaimedBy(raw: unknown): TableSession['claimedBy'] {
+  if (raw === 'customer' || raw === 'waiter') return raw;
+  return undefined;
+}
+
 export function normalizeTableCode(raw: string): string {
   return String(raw || '')
     .normalize('NFD')
@@ -134,6 +153,8 @@ function mapTableSession(id: string, data: Record<string, unknown>): TableSessio
     cashSessionId: optStr(data.cashSessionId),
     openedAt: String(data.openedAt ?? ''),
     closedAt: optStr(data.closedAt),
+    claimedAt: optStr(data.claimedAt),
+    claimedBy: mapClaimedBy(data.claimedBy),
     updatedAt: String(data.updatedAt ?? ''),
   };
 }
@@ -286,6 +307,10 @@ export async function openNewTableSession(
   if (!cleanName) {
     throw new Error('Informe o nome da comanda (ex.: João, Maria).');
   }
+  const phoneDigits = normalizeNationalPhone(customerPhone);
+  if (!isCompleteNationalPhone(phoneDigits)) {
+    throw new Error('Informe o telefone/WhatsApp com DDD.');
+  }
 
   const ts = nowIso();
   const wb = writeBatch(FIRESTORE);
@@ -302,7 +327,8 @@ export async function openNewTableSession(
       waiterUid,
       waiterName,
       customerName: cleanName,
-      customerPhone: customerPhone?.trim() || undefined,
+      customerPhone: phoneDigits,
+      claimedBy: 'waiter',
       orderIds: [],
       subtotal: 0,
       total: 0,
@@ -369,7 +395,18 @@ export async function submitWaiterTableOrder(
   const linkedCustomerName =
     activeSession?.customerName || customerName?.trim() || table.customerName;
   const linkedCustomerPhone =
-    activeSession?.customerPhone || customerPhone?.trim() || table.customerPhone;
+    (isCompleteNationalPhone(activeSession?.customerPhone)
+      ? activeSession?.customerPhone
+      : undefined) ||
+    (isCompleteNationalPhone(customerPhone) ? customerPhone : undefined) ||
+    (isCompleteNationalPhone(table.customerPhone) ? table.customerPhone : undefined) ||
+    activeSession?.customerPhone ||
+    customerPhone?.trim() ||
+    table.customerPhone;
+  const linkedDigits = normalizeNationalPhone(linkedCustomerPhone);
+  if (!isCompleteNationalPhone(linkedDigits)) {
+    throw new Error('Informe o telefone/WhatsApp da comanda com DDD.');
+  }
 
   let sessionId = activeSession?.id || '';
   if (activeSession) {
@@ -384,7 +421,7 @@ export async function submitWaiterTableOrder(
         waiterUid: activeSession.waiterUid || waiterUid,
         waiterName: activeSession.waiterName || waiterName,
         customerName: linkedCustomerName || undefined,
-        customerPhone: linkedCustomerPhone || undefined,
+        customerPhone: linkedDigits,
         updatedAt: ts,
       }) as Record<string, any>
     );
@@ -398,10 +435,11 @@ export async function submitWaiterTableOrder(
         tableNumber: table.number,
         status: 'open',
         openedByType: 'waiter',
+        claimedBy: 'waiter',
         waiterUid,
         waiterName,
         customerName: linkedCustomerName || undefined,
-        customerPhone: linkedCustomerPhone || undefined,
+        customerPhone: linkedDigits,
         orderIds: [orderRef.id],
         subtotal: orderSubtotal,
         total: orderSubtotal,
@@ -420,7 +458,7 @@ export async function submitWaiterTableOrder(
       customerName: linkedCustomerName
         ? `Mesa ${table.number} · ${linkedCustomerName}`
         : `Mesa ${table.number}`,
-      customerPhone: linkedCustomerPhone || '',
+      customerPhone: linkedDigits,
       deliveryType: 'table',
       deliveryFee: 0,
       paymentMethod: 'cash',

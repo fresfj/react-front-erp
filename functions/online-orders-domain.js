@@ -2,6 +2,8 @@
 // Shared Online-Order, Index Summary & Schema.org Domain Helpers
 // ----------------------------------------------------------------------
 
+const crypto = require('crypto');
+
 const SCHEMA_DAYS = [
   'Sunday',
   'Monday',
@@ -239,9 +241,133 @@ function buildStoreMenuJsonLd({
   };
 }
 
+function phoneDigits(val) {
+  return String(val || '').replace(/\D/g, '');
+}
+
+function normalizeNationalPhone(val) {
+  let d = phoneDigits(val);
+  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) {
+    d = d.slice(2);
+  }
+  return d;
+}
+
+function isCompleteTablePhone(val) {
+  const d = normalizeNationalPhone(val);
+  return d.length === 10 || d.length === 11;
+}
+
+function phonesMatch(a, b) {
+  const na = normalizeNationalPhone(a);
+  const nb = normalizeNationalPhone(b);
+  if (na.length !== 10 && na.length !== 11) return false;
+  if (nb.length !== 10 && nb.length !== 11) return false;
+  return na === nb;
+}
+
+function hashClaimToken(token) {
+  return crypto.createHash('sha256').update(String(token || ''), 'utf8').digest('hex');
+}
+
+function isUnclaimedOpenSession(session) {
+  return (
+    String(session?.status || '') === 'open' &&
+    !isCompleteTablePhone(session?.customerPhone) &&
+    !String(session?.claimTokenHash || '')
+  );
+}
+
+function matchPublicTableSession(sessions, input) {
+  const open = (sessions || []).filter((s) => String(s.status || '') === 'open');
+  const claimTokenHash = String(input?.claimTokenHash || '');
+  if (claimTokenHash) {
+    const byToken = open.find((s) => s.claimTokenHash && s.claimTokenHash === claimTokenHash);
+    if (byToken) return byToken;
+  }
+  if (isCompleteTablePhone(input?.customerPhone)) {
+    return open.find((s) => phonesMatch(s.customerPhone, input.customerPhone)) || null;
+  }
+  return null;
+}
+
+function listClaimableSessions(sessions) {
+  return (sessions || []).filter(isUnclaimedOpenSession).map((s) => ({
+    id: String(s.id || ''),
+    customerName: String(s.customerName || ''),
+    orderCount: Array.isArray(s.orderIds) ? s.orderIds.length : Number(s.orderCount || 0),
+  }));
+}
+
+function evaluateClaimAttempt({ session, tableId, customerName, customerPhone, openSessions }) {
+  if (!String(customerName || '').trim() || !isCompleteTablePhone(customerPhone)) {
+    return { ok: false, code: 'invalid-argument' };
+  }
+  if (!session || String(session.status || '') !== 'open' || String(session.tableId || '') !== String(tableId || '')) {
+    return { ok: false, code: 'not-found' };
+  }
+  if (!isUnclaimedOpenSession(session)) {
+    return { ok: false, code: 'already-exists' };
+  }
+  const ownsOther = (openSessions || []).some(
+    (s) => s.id !== session.id && String(s.status || '') === 'open' && phonesMatch(s.customerPhone, customerPhone)
+  );
+  if (ownsOther) return { ok: false, code: 'phone-owns-other' };
+  return { ok: true };
+}
+
+function matchTableSessionForQrOrder(openSessions, customerPhone) {
+  if (!isCompleteTablePhone(customerPhone)) return null;
+  return (
+    (openSessions || []).find(
+      (s) => String(s.status || '') === 'open' && phonesMatch(s.customerPhone, customerPhone)
+    ) || null
+  );
+}
+
+function publicTableChargeTotals(subtotal) {
+  const safeSubtotal = roundMoney(subtotal);
+  const serviceFeeAmount = roundMoney(safeSubtotal * 0.1);
+  return {
+    subtotal: safeSubtotal,
+    serviceFeeAmount,
+    total: roundMoney(safeSubtotal + serviceFeeAmount),
+  };
+}
+
+function evaluateTableFulfillmentTransition(order, nextStatus) {
+  const deliveryType = String(order?.deliveryType || '');
+  const current = String(order?.fulfillmentStatus || '');
+  const next = String(nextStatus || '');
+  if (deliveryType !== 'table') {
+    return { ok: true, action: 'update' };
+  }
+  if (next === 'out_for_delivery') {
+    return { ok: false, code: 'failed-precondition' };
+  }
+  if (next === 'delivered') {
+    if (current === 'delivered') return { ok: true, action: 'idempotent' };
+    if (current === 'ready') return { ok: true, action: 'update' };
+    return { ok: false, code: 'failed-precondition' };
+  }
+  return { ok: true, action: 'update' };
+}
+
 module.exports = {
   SCHEMA_DAYS,
   roundMoney,
+  phoneDigits,
+  normalizeNationalPhone,
+  isCompleteTablePhone,
+  phonesMatch,
+  hashClaimToken,
+  isUnclaimedOpenSession,
+  matchPublicTableSession,
+  listClaimableSessions,
+  evaluateClaimAttempt,
+  matchTableSessionForQrOrder,
+  evaluateTableFulfillmentTransition,
+  publicTableChargeTotals,
   computeEffectiveProductPrice,
   normalizeSearchText,
   sanitizeAiDiscoveryFlags,

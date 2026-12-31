@@ -30,8 +30,8 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
-import { formatPhoneBr } from 'src/utils/br-docs';
 import { fCurrency } from 'src/utils/format-number';
+import { formatPhoneBr, isCompletePhoneBr } from 'src/utils/br-docs';
 import { getEffectiveProductPrice } from 'src/utils/product-pricing';
 import { getHighlightParts, smartSearchProducts } from 'src/utils/smart-product-search';
 
@@ -62,9 +62,11 @@ type Props = {
   productsLoading?: boolean;
   busy?: boolean;
   onSelectSession: (sessionId: string) => void;
-  onCreateSession: (customerName: string, customerPhone?: string) => Promise<void>;
+  onCreateSession: (customerName: string, customerPhone: string) => Promise<void>;
   onClose: () => void;
-  onSubmitOrder: (items: OnlineOrderItem[], notes?: string) => Promise<void>;
+  onSubmitOrder: (items: OnlineOrderItem[], notes?: string) => Promise<boolean>;
+  sessionPhoneFill: string;
+  onSessionPhoneFillChange: (value: string) => void;
   onCloseTable: (paymentMethod: OnlinePayOnDeliveryMethod, includeServiceFee: boolean) => Promise<void>;
   onPrintComanda: (includeServiceFee: boolean) => void;
   onPrintSingleOrder: (order: OnlineOrder) => void;
@@ -87,6 +89,8 @@ export function TableSessionDrawer({
   onCloseTable,
   onPrintComanda,
   onPrintSingleOrder,
+  sessionPhoneFill,
+  onSessionPhoneFillChange,
 }: Props) {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -282,18 +286,21 @@ export function TableSessionDrawer({
   const handleSendOrder = async () => {
     if (!draftItems.length) return;
     const cleanItems: OnlineOrderItem[] = draftItems.map(({ draftKey: _draftKey, ...rest }) => rest);
-    await onSubmitOrder(cleanItems, notes);
+    const submitted = await onSubmitOrder(cleanItems, notes);
+    if (!submitted) return;
     setDraftItems([]);
     setNotes('');
   };
 
   const handleConfirmNewComanda = async () => {
-    if (!newComandaName.trim()) return;
-    await onCreateSession(newComandaName.trim(), newComandaPhone.trim() || undefined);
+    if (!newComandaName.trim() || !isCompletePhoneBr(newComandaPhone)) return;
+    await onCreateSession(newComandaName.trim(), newComandaPhone);
     setNewComandaName('');
     setNewComandaPhone('');
     setAddingComanda(false);
   };
+
+  const needsSessionPhoneFill = !isCompletePhoneBr(activeSession?.customerPhone);
 
   return (
     <>
@@ -417,7 +424,7 @@ export function TableSessionDrawer({
                     size="small"
                     fullWidth
                     type="tel"
-                    label="Telefone (opcional)"
+                    label="Telefone / WhatsApp"
                     placeholder="(11) 99999-9999"
                     value={newComandaPhone}
                     onChange={(e) => setNewComandaPhone(formatPhoneBr(e.target.value))}
@@ -437,7 +444,7 @@ export function TableSessionDrawer({
                     size="small"
                     variant="contained"
                     loading={busy}
-                    disabled={!newComandaName.trim()}
+                    disabled={!newComandaName.trim() || !isCompletePhoneBr(newComandaPhone)}
                     onClick={handleConfirmNewComanda}
                   >
                     Criar Comanda
@@ -590,6 +597,20 @@ export function TableSessionDrawer({
               Lançar pedido em {activeSession?.customerName || `Mesa ${table.number}`} (vai direto
               para Em Preparo)
             </Typography>
+
+            {needsSessionPhoneFill && (
+              <TextField
+                fullWidth
+                size="small"
+                type="tel"
+                label="Telefone / WhatsApp"
+                placeholder="(11) 99999-9999"
+                value={sessionPhoneFill}
+                onChange={(e) => onSessionPhoneFillChange(formatPhoneBr(e.target.value))}
+                disabled={busy}
+                helperText="Informe o telefone/WhatsApp com DDD para lançar o pedido."
+              />
+            )}
 
             <TextField
               fullWidth

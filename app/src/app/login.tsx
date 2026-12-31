@@ -153,6 +153,13 @@ export default function LoginScreen() {
             loading={submitting}
             disabled={submitting}
           />
+
+          <Button
+            label={t('login.qrSubmit')}
+            onPress={() => router.push('/login-qr-scan')}
+            variant="outlined"
+            disabled={submitting}
+          />
         </Card>
       </KeyboardAvoidingView>
     </SafeAreaView>

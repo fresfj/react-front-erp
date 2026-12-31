@@ -70,6 +70,7 @@ import { TENANT_ROLES } from 'src/auth/firebase-claims';
 
 import { TeamTableRow } from '../team-table-row';
 import { TeamTableToolbar } from '../team-table-toolbar';
+import { WaiterLoginQrDialog } from '../waiter-login-qr-dialog';
 
 // ----------------------------------------------------------------------
 
@@ -102,6 +103,7 @@ export function TeamListView() {
 
   const [deleteTarget, setDeleteTarget] = useState<TeamMember | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [qrMember, setQrMember] = useState<TeamMember | null>(null);
 
   const enterpriseId = user?.enterpriseId as string | undefined;
   const isAdmin =
@@ -460,6 +462,7 @@ export function TeamListView() {
                                 key={row.uid}
                                 row={row}
                                 isAdmin={isAdmin}
+                                onOpenQr={() => setQrMember(row)}
                                 onEditPermissions={() => handleOpenEditPermissions(row)}
                                 onDeleteAccess={() => handleOpenDeleteAccess(row)}
                               />
@@ -598,6 +601,13 @@ export function TeamListView() {
             Excluir acesso
           </LoadingButton>
         }
+      />
+
+      <WaiterLoginQrDialog
+        open={Boolean(qrMember)}
+        member={qrMember}
+        enterpriseId={enterpriseId || ''}
+        onClose={() => setQrMember(null)}
       />
     </>
   );

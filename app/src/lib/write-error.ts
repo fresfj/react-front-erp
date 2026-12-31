@@ -53,7 +53,11 @@ function isNoStockError(error: unknown): boolean {
 function isPermissionDenied(error: unknown): boolean {
   const code = errorCode(error);
   const message = errorMessage(error).toLowerCase();
-  return code === 'permission-denied' || message.includes('permission-denied');
+  return (
+    code === 'permission-denied' ||
+    code.endsWith('/permission-denied') ||
+    message.includes('permission-denied')
+  );
 }
 
 export type WriteErrorKeys = {

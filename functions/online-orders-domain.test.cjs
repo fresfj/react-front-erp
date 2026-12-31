@@ -2,6 +2,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  phoneDigits,
+  phonesMatch,
+  hashClaimToken,
+  isCompleteTablePhone,
+  matchPublicTableSession,
+  listClaimableSessions,
+  evaluateClaimAttempt,
+  matchTableSessionForQrOrder,
+  evaluateTableFulfillmentTransition,
+  publicTableChargeTotals,
   normalizeSearchText,
   sanitizeAiDiscoveryFlags,
   computeEffectiveProductPrice,
@@ -147,4 +157,178 @@ test('buildStoreMenuJsonLd Offer.price reflects promotional effective price', ()
   });
   const offer = jsonLd.hasMenu.hasMenuSection[0].hasMenuItem[0].offers;
   assert.equal(offer.price, '40.00');
+});
+
+test('public table status without phone and token matches nothing', () => {
+  const sessions = [
+    { id: 's1', status: 'open', customerPhone: '91988887777', claimTokenHash: 'abc' },
+  ];
+  assert.equal(matchPublicTableSession(sessions, {}), null);
+});
+
+test('public table status matches phone of that comanda only', () => {
+  const sessions = [
+    { id: 'a', status: 'open', customerPhone: '91988887777' },
+    { id: 'b', status: 'open', customerPhone: '91977776666' },
+  ];
+  assert.equal(matchPublicTableSession(sessions, { customerPhone: '(91) 98888-7777' }).id, 'a');
+});
+
+test('public table status matches claim token hash', () => {
+  const hash = hashClaimToken('token-a');
+  const sessions = [{ id: 'a', status: 'open', claimTokenHash: hash, customerPhone: '91988887777' }];
+  assert.equal(matchPublicTableSession(sessions, { claimTokenHash: hash }).id, 'a');
+  assert.equal(matchPublicTableSession(sessions, { claimTokenHash: hashClaimToken('other') }), null);
+});
+
+test('claimable list hides sessions that already have a phone', () => {
+  const rows = listClaimableSessions([
+    { id: 'u', status: 'open', customerName: 'Joao', orderIds: ['o1'] },
+    { id: 'p', status: 'open', customerName: 'Maria', customerPhone: '91988887777', orderIds: [] },
+  ]);
+  assert.deepEqual(rows, [{ id: 'u', customerName: 'Joao', orderCount: 1 }]);
+});
+
+test('claim succeeds for unclaimed session and second claim is already-exists', () => {
+  const session = { id: 'u', tableId: 't1', status: 'open', customerName: 'Joao' };
+  assert.deepEqual(
+    evaluateClaimAttempt({
+      session,
+      tableId: 't1',
+      customerName: 'Joao',
+      customerPhone: '91988887777',
+      openSessions: [session],
+    }),
+    { ok: true }
+  );
+  assert.deepEqual(
+    evaluateClaimAttempt({
+      session: { ...session, customerPhone: '91988887777', claimTokenHash: 'x' },
+      tableId: 't1',
+      customerName: 'Joao',
+      customerPhone: '91977776666',
+      openSessions: [],
+    }),
+    { ok: false, code: 'already-exists' }
+  );
+});
+
+test('QR order matches only by phone, never by name alone', () => {
+  const openSessions = [{ id: 's1', status: 'open', customerName: 'Joao' }];
+  assert.equal(matchTableSessionForQrOrder(openSessions, '91988887777'), null);
+  assert.equal(
+    matchTableSessionForQrOrder(
+      [{ id: 's1', status: 'open', customerName: 'Joao', customerPhone: '91988887777' }],
+      '(91) 98888-7777'
+    ).id,
+    's1'
+  );
+});
+
+test('public charge totals add 10 percent', () => {
+  assert.deepEqual(publicTableChargeTotals(83.6), {
+    subtotal: 83.6,
+    serviceFeeAmount: 8.36,
+    total: 91.96,
+  });
+});
+
+test('complete table phone accepts 10 or 11 digits', () => {
+  assert.equal(isCompleteTablePhone('(91) 8888-7777'), true);
+  assert.equal(isCompleteTablePhone('(91) 98888-7777'), true);
+  assert.equal(isCompleteTablePhone('1199'), false);
+  assert.equal(phoneDigits('(91) 98888-7777'), '91988887777');
+  assert.equal(phonesMatch('91988887777', '5591988887777'), true);
+});
+
+test('phonesMatch requires exact national digits after normalize', () => {
+  assert.equal(phonesMatch('91988887777', '81988887777'), false);
+  assert.equal(phonesMatch('91988887777', '1988887777'), false);
+  assert.equal(phonesMatch('5591988887777', '91988887777'), true);
+});
+
+test('isCompleteTablePhone accepts 55 prefix when 12 or 13 digits', () => {
+  assert.equal(isCompleteTablePhone('5591988887777'), true);
+  assert.equal(isCompleteTablePhone('559188887777'), true);
+});
+
+test('claimable list excludes hashed sessions without phone', () => {
+  const rows = listClaimableSessions([
+    { id: 'h', status: 'open', customerName: 'Ana', claimTokenHash: 'abc', orderIds: [] },
+    { id: 'u', status: 'open', customerName: 'Joao', orderIds: ['o1'] },
+  ]);
+  assert.deepEqual(rows, [{ id: 'u', customerName: 'Joao', orderCount: 1 }]);
+});
+
+test('claim on hashed session without phone returns already-exists', () => {
+  assert.deepEqual(
+    evaluateClaimAttempt({
+      session: { id: 'h', tableId: 't1', status: 'open', customerName: 'Ana', claimTokenHash: 'x' },
+      tableId: 't1',
+      customerName: 'Ana',
+      customerPhone: '91988887777',
+      openSessions: [],
+    }),
+    { ok: false, code: 'already-exists' }
+  );
+});
+
+test('table ready to delivered is allowed', () => {
+  assert.deepEqual(
+    evaluateTableFulfillmentTransition(
+      { deliveryType: 'table', fulfillmentStatus: 'ready' },
+      'delivered'
+    ),
+    { ok: true, action: 'update' }
+  );
+});
+
+test('table preparing to delivered is denied', () => {
+  assert.deepEqual(
+    evaluateTableFulfillmentTransition(
+      { deliveryType: 'table', fulfillmentStatus: 'preparing' },
+      'delivered'
+    ),
+    { ok: false, code: 'failed-precondition' }
+  );
+});
+
+test('table already delivered is idempotent', () => {
+  assert.deepEqual(
+    evaluateTableFulfillmentTransition(
+      { deliveryType: 'table', fulfillmentStatus: 'delivered' },
+      'delivered'
+    ),
+    { ok: true, action: 'idempotent' }
+  );
+});
+
+test('table out_for_delivery is denied', () => {
+  assert.deepEqual(
+    evaluateTableFulfillmentTransition(
+      { deliveryType: 'table', fulfillmentStatus: 'ready' },
+      'out_for_delivery'
+    ),
+    { ok: false, code: 'failed-precondition' }
+  );
+});
+
+test('delivery ready to delivered stays allowed', () => {
+  assert.deepEqual(
+    evaluateTableFulfillmentTransition(
+      { deliveryType: 'delivery', fulfillmentStatus: 'ready' },
+      'delivered'
+    ),
+    { ok: true, action: 'update' }
+  );
+});
+
+test('table preparing to ready stays allowed', () => {
+  assert.deepEqual(
+    evaluateTableFulfillmentTransition(
+      { deliveryType: 'table', fulfillmentStatus: 'preparing' },
+      'ready'
+    ),
+    { ok: true, action: 'update' }
+  );
 });

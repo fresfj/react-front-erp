@@ -4,6 +4,7 @@ import type {
   PublicTableSessionStatus,
 } from 'src/api/firestore/online-orders';
 
+import { computeTableSessionTotals } from '@erp/core';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { useRef, useMemo, useState, useEffect, useCallback, useDeferredValue } from 'react';
 
@@ -40,6 +41,7 @@ import { varAlpha } from 'src/theme/styles';
 import { AvatarShape } from 'src/assets/illustrations';
 import {
   placeOnlineOrderCf,
+  claimTableSessionCf,
   requestTableAttentionCf,
   getPublicTableSessionStatusCf,
 } from 'src/api/firestore/online-orders';
@@ -60,6 +62,7 @@ import { PublicStoreSearchBar } from '../public-store-search-bar';
 import { StorefrontProductCard } from '../storefront-product-card';
 import { usePublicStorefront } from '../public-storefront-context';
 import { PublicTableOrderDialog } from '../public-table-order-dialog';
+import { PublicTableClaimDialog } from '../public-table-claim-dialog';
 import { PublicTableTrackerDrawer } from '../public-table-tracker-drawer';
 import { StorefrontReorderCarousel } from '../storefront-reorder-carousel';
 import { StorefrontBestSellersCarousel } from '../storefront-best-sellers-carousel';
@@ -94,6 +97,28 @@ import {
 } from '../public-store-helpers';
 
 // ----------------------------------------------------------------------
+
+type SavedTableRequester = {
+  firstName: string;
+  phone: string;
+  claimToken: string;
+};
+
+function firebaseErrorCode(error: unknown): string {
+  if (!error || typeof error !== 'object') return '';
+  return String((error as { code?: string }).code || '');
+}
+
+function isResourceExhaustedError(error: unknown): boolean {
+  const code = firebaseErrorCode(error);
+  const message = error instanceof Error ? error.message : String(error || '');
+  return code.includes('resource-exhausted') || message.includes('resource-exhausted');
+}
+
+function isAlreadyClaimedError(error: unknown): boolean {
+  const code = firebaseErrorCode(error);
+  return code.includes('already-exists');
+}
 
 export function PublicStorefrontView() {
   const { slug = '', tableCode = '' } = useParams();
@@ -135,58 +160,107 @@ export function PublicStorefrontView() {
   const [tableRefreshing, setTableRefreshing] = useState(false);
   const [tableOrderDialogOpen, setTableOrderDialogOpen] = useState(false);
   const [tableTrackerOpen, setTableTrackerOpen] = useState(false);
+  const [tableClaimOpen, setTableClaimOpen] = useState(false);
+  const [tableClaimSubmitting, setTableClaimSubmitting] = useState(false);
   const [waiterSheetOpen, setWaiterSheetOpen] = useState(false);
   const [callingWaiterBanner, setCallingWaiterBanner] = useState(false);
   const [tableSubmitting, setTableSubmitting] = useState(false);
 
   const tableRequesterStorageKey = `erp.publicTableRequester.${slug}.${tableCode}`;
-  const [savedTableRequester, setSavedTableRequester] = useState<{
-    firstName: string;
-    phone: string;
-  }>(() => {
+  const [savedTableRequester, setSavedTableRequester] = useState<SavedTableRequester>(() => {
     try {
       const raw = window.localStorage.getItem(`erp.publicTableRequester.${slug}.${tableCode}`);
       if (raw) {
         const parsed = JSON.parse(raw);
-        return { firstName: String(parsed.firstName || ''), phone: String(parsed.phone || '') };
+        return {
+          firstName: String(parsed.firstName || ''),
+          phone: String(parsed.phone || ''),
+          claimToken: String(parsed.claimToken || ''),
+        };
       }
     } catch {
       // ignore storage errors
     }
-    return { firstName: '', phone: '' };
+    return { firstName: '', phone: '', claimToken: '' };
   });
+  const savedTableRequesterRef = useRef(savedTableRequester);
+  savedTableRequesterRef.current = savedTableRequester;
+  const tableStatusRef = useRef<PublicTableSessionStatus | null>(null);
+
+  const persistTableRequester = useCallback(
+    (next: { firstName?: string; phone?: string; claimToken?: string }) => {
+      const prev = savedTableRequesterRef.current;
+      const payload: SavedTableRequester = {
+        firstName: next.firstName !== undefined ? next.firstName : prev.firstName,
+        phone: next.phone !== undefined ? next.phone : prev.phone,
+        claimToken: next.claimToken ? next.claimToken : prev.claimToken,
+      };
+      try {
+        window.localStorage.setItem(tableRequesterStorageKey, JSON.stringify(payload));
+      } catch {
+        // ignore storage errors
+      }
+      savedTableRequesterRef.current = payload;
+      setSavedTableRequester(payload);
+    },
+    [tableRequesterStorageKey]
+  );
+
+  const mergeTableStatus = useCallback((res: PublicTableSessionStatus) => {
+    setTableStatus((prev) => {
+      const merged =
+        res.table.pendingAlert !== undefined
+          ? res
+          : {
+              ...res,
+              table: {
+                ...res.table,
+                pendingAlert: prev?.table?.pendingAlert ?? null,
+              },
+            };
+      tableStatusRef.current = merged;
+      return merged;
+    });
+  }, []);
 
   const loadTableStatus = useCallback(
-    async (silent = false, phoneOverride?: string) => {
-      if (!slug || !tableCode) return;
+    async (silent = false, phoneOverride?: string): Promise<PublicTableSessionStatus | null> => {
+      if (!slug || !tableCode) return tableStatusRef.current;
       if (!silent) setTableRefreshing(true);
       try {
-        const phoneToUse = phoneOverride ?? savedTableRequester.phone;
+        const phoneToUse = phoneOverride ?? savedTableRequesterRef.current.phone;
+        const tokenToUse = savedTableRequesterRef.current.claimToken;
         const res = await getPublicTableSessionStatusCf(
           slug,
           tableCode,
-          phoneToUse || undefined
+          phoneToUse || undefined,
+          tokenToUse || undefined
         );
-        setTableStatus((prev) => {
-          if (res.table.pendingAlert !== undefined) {
-            return res;
-          }
-          return {
-            ...res,
-            table: {
-              ...res.table,
-              pendingAlert: prev?.table?.pendingAlert ?? null,
-            },
-          };
-        });
-      } catch {
-        // table may not exist yet or function not deployed
+        if (res.claimToken) {
+          persistTableRequester({ claimToken: res.claimToken });
+        }
+        mergeTableStatus(res);
+        return res;
+      } catch (error) {
+        if (!silent && isResourceExhaustedError(error)) {
+          toast.error(t('publicStore.tableClaim.rateLimited'));
+        }
+        return tableStatusRef.current;
       } finally {
         setTableRefreshing(false);
       }
     },
-    [slug, tableCode, savedTableRequester.phone]
+    [mergeTableStatus, persistTableRequester, slug, t, tableCode]
   );
+
+  const handleOpenTableAccount = useCallback(async () => {
+    const status = (await loadTableStatus(false)) || tableStatusRef.current;
+    if (status?.session) {
+      setTableTrackerOpen(true);
+      return;
+    }
+    setTableClaimOpen(true);
+  }, [loadTableStatus]);
 
   const applyOptimisticTableAlert = useCallback(
     (alert: TableAttentionResult) => {
@@ -197,7 +271,7 @@ export function PublicStorefrontView() {
       };
       setTableStatus((prev) => {
         if (!prev) {
-          return {
+          const created: PublicTableSessionStatus = {
             table: {
               id: alert.tableId,
               number: alert.tableNumber || tableDisplayNumber,
@@ -209,14 +283,18 @@ export function PublicStorefrontView() {
             session: null,
             orders: [],
           };
+          tableStatusRef.current = created;
+          return created;
         }
-        return {
+        const next = {
           ...prev,
           table: {
             ...prev.table,
             pendingAlert,
           },
         };
+        tableStatusRef.current = next;
+        return next;
       });
     },
     [tableCode, tableDisplayNumber]
@@ -582,6 +660,67 @@ export function PublicStorefrontView() {
     },
   });
 
+  const handleIdentifyTableClaim = async (data: { firstName: string; phone: string }) => {
+    persistTableRequester({ firstName: data.firstName, phone: data.phone });
+    setTableClaimSubmitting(true);
+    try {
+      const status = await loadTableStatus(false, data.phone);
+      if (status?.session) {
+        setTableClaimOpen(false);
+        setTableTrackerOpen(true);
+      }
+    } catch (error) {
+      if (isResourceExhaustedError(error)) {
+        toast.error(t('publicStore.tableClaim.rateLimited'));
+        return;
+      }
+      toast.error(getFirebaseErrorMessage(error, t('publicStore.tableClaim.title')));
+    } finally {
+      setTableClaimSubmitting(false);
+    }
+  };
+
+  const handleClaimTableSession = async (sessionId: string) => {
+    const requester = savedTableRequesterRef.current;
+    setTableClaimSubmitting(true);
+    try {
+      const {current} = tableStatusRef;
+      if (current?.session) {
+        setTableClaimOpen(false);
+        setTableTrackerOpen(true);
+        return;
+      }
+      const result = await claimTableSessionCf({
+        slug,
+        tableCode,
+        sessionId,
+        customerName: requester.firstName,
+        customerPhone: requester.phone,
+      });
+      if (result.claimToken) {
+        persistTableRequester({ claimToken: result.claimToken });
+      } else if (result.tableStatus.claimToken) {
+        persistTableRequester({ claimToken: result.tableStatus.claimToken });
+      }
+      mergeTableStatus(result.tableStatus);
+      setTableClaimOpen(false);
+      setTableTrackerOpen(true);
+    } catch (error) {
+      if (isResourceExhaustedError(error)) {
+        toast.error(t('publicStore.tableClaim.rateLimited'));
+        return;
+      }
+      if (isAlreadyClaimedError(error)) {
+        toast.error(t('publicStore.tableClaim.alreadyClaimed'));
+        await loadTableStatus(true);
+        return;
+      }
+      toast.error(getFirebaseErrorMessage(error, t('publicStore.tableClaim.claim')));
+    } finally {
+      setTableClaimSubmitting(false);
+    }
+  };
+
   const handleConfirmTableOrder = async (data: {
     firstName: string;
     phone: string;
@@ -621,15 +760,11 @@ export function PublicStorefrontView() {
         utm: readStoredUtm(slug),
       });
 
-      try {
-        window.localStorage.setItem(
-          tableRequesterStorageKey,
-          JSON.stringify({ firstName: data.firstName, phone: data.phone })
-        );
-      } catch {
-        // ignore storage errors
-      }
-      setSavedTableRequester({ firstName: data.firstName, phone: data.phone });
+      persistTableRequester({
+        firstName: data.firstName,
+        phone: data.phone,
+        claimToken: result.claimToken,
+      });
 
       saveRecentReorderEntry(slug, {
         id: result.orderId || `table-${Date.now()}`,
@@ -655,6 +790,10 @@ export function PublicStorefrontView() {
       await loadTableStatus(true, data.phone);
       setTableTrackerOpen(true);
     } catch (error) {
+      if (isResourceExhaustedError(error)) {
+        toast.error(t('publicStore.tableClaim.rateLimited'));
+        return;
+      }
       toast.error(getFirebaseErrorMessage(error, 'Erro ao enviar pedido da mesa'));
     } finally {
       setTableSubmitting(false);
@@ -1091,7 +1230,16 @@ export function PublicStorefrontView() {
                           : isTablePaused
                             ? 'Esta mesa está temporariamente pausada para novos pedidos. Procure o garçom se precisar de ajuda.'
                             : tableStatus?.session?.customerName
-                              ? `Solicitante: ${tableStatus.session.customerName} · Parcial: ${fCurrency(tableStatus.session.total)}`
+                              ? `Solicitante: ${tableStatus.session.customerName} · Parcial: ${fCurrency(
+                                  computeTableSessionTotals({
+                                    orderTotals: [
+                                      Number(
+                                        tableStatus.session.total || tableStatus.session.subtotal || 0
+                                      ),
+                                    ],
+                                    includeServiceFee: true,
+                                  }).total
+                                )}`
                               : 'Seus pedidos vão direto para a cozinha e a mesa permanece aberta.'}
                       </Typography>
                     </Box>
@@ -1107,13 +1255,14 @@ export function PublicStorefrontView() {
                       variant="contained"
                       color={isTableClosed ? 'error' : isTablePaused ? 'warning' : 'primary'}
                       onClick={() => {
-                        loadTableStatus(false);
-                        setTableTrackerOpen(true);
+                        handleOpenTableAccount();
                       }}
                       startIcon={<Iconify icon="solar:clipboard-list-bold" width={16} />}
                     >
                       Conta
-                      {tableStatus?.orders?.length ? ` (${tableStatus.orders.length})` : ''}
+                      {tableStatus?.session && tableStatus?.orders?.length
+                        ? ` (${tableStatus.orders.length})`
+                        : ''}
                     </Button>
                   </Stack>
                 </Stack>
@@ -1455,8 +1604,7 @@ export function PublicStorefrontView() {
               } else if (newValue === 'orders') {
                 setBottomNav('orders');
                 if (isTableMode) {
-                  loadTableStatus(false);
-                  setTableTrackerOpen(true);
+                  handleOpenTableAccount();
                 } else {
                   navigate(paths.publicStore.orders(slug));
                 }
@@ -1529,7 +1677,7 @@ export function PublicStorefrontView() {
               value="orders"
               label={isTableMode ? 'Comanda Mesa' : 'Pedidos'}
               icon={
-                isTableMode && tableStatus?.orders?.length ? (
+                isTableMode && tableStatus?.session && tableStatus?.orders?.length ? (
                   <Badge badgeContent={tableStatus.orders.length} color="primary">
                     <Iconify
                       icon={
@@ -1590,6 +1738,23 @@ export function PublicStorefrontView() {
         </Box>
       </Paper>
 
+      {isTableMode && (
+        <PublicTableClaimDialog
+          open={tableClaimOpen}
+          tableNumber={tableStatus?.table?.number || tableDisplayNumber}
+          initialName={savedTableRequester.firstName}
+          initialPhone={savedTableRequester.phone}
+          claimableSessions={tableStatus?.claimableSessions ?? []}
+          submitting={tableClaimSubmitting}
+          onClose={() => {
+            setTableClaimOpen(false);
+            setBottomNav('home');
+          }}
+          onIdentify={handleIdentifyTableClaim}
+          onClaim={handleClaimTableSession}
+        />
+      )}
+
       {/* Modal de Envio Direto na Mesa (sem checkout) */}
       {isTableMode && (
         <PublicTableOrderDialog
@@ -1638,12 +1803,11 @@ export function PublicStorefrontView() {
           onClose={() => setWaiterSheetOpen(false)}
           tableNumber={tableStatus?.table?.number || tableDisplayNumber}
           activeAlert={tableStatus?.table?.pendingAlert ?? null}
-          hasOrders={(tableStatus?.orders?.length ?? 0) > 0}
+          hasOrders={Boolean(tableStatus?.session && (tableStatus?.orders?.length ?? 0) > 0)}
           callingWaiter={callingWaiterBanner}
           onCallWaiter={handleCallWaiterFromSheet}
           onRequestCloseBill={() => {
-            loadTableStatus(false);
-            setTableTrackerOpen(true);
+            handleOpenTableAccount();
           }}
         />
       )}

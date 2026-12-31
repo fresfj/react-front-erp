@@ -26,6 +26,7 @@ const orderDrafts = require('./mcp/order-drafts');
 const storefrontTelemetry = require('./storefront-telemetry');
 const whatsappService = require('./whatsapp/whatsapp-service');
 const userSwitch = require('./auth/user-switch');
+const waiterLoginQr = require('./auth/waiter-login-qr');
 const nfceService = require('./fiscal/nfce-service');
 const siscomexNcm = require('./fiscal/siscomex-ncm');
 
@@ -658,6 +659,17 @@ exports.setMemberClaims = onCall(async (request) => {
 
   return { uid, enterpriseId, role, claims: nextClaims };
 });
+
+exports.generateWaiterLoginQr = onCall(async (request) =>
+  waiterLoginQr.handlers.generateWaiterLoginQr(request)
+);
+exports.getWaiterLoginQr = onCall(async (request) => waiterLoginQr.handlers.getWaiterLoginQr(request));
+exports.revokeWaiterLoginQr = onCall(async (request) =>
+  waiterLoginQr.handlers.revokeWaiterLoginQr(request)
+);
+exports.exchangeWaiterLoginQr = onCall(async (request) =>
+  waiterLoginQr.handlers.exchangeWaiterLoginQr(request)
+);
 
 /**
  * listEnterprises() — platform admin helper (also readable via rules)

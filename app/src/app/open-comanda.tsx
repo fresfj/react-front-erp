@@ -25,6 +25,7 @@ import { useDismissFormSheet } from '@/hooks/use-dismiss-form-sheet';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
 import { hasSheetParams } from '@/lib/form-sheet-nav';
+import { formatPhoneBr, isCompletePhoneBr } from '@/lib/phone-br';
 import { firstSearchParam } from '@/lib/route-params';
 import { TABLE_WRITE_ERROR_KEYS } from '@/lib/table-menu';
 import { mapWriteError } from '@/lib/write-error';
@@ -83,12 +84,16 @@ function OpenComandaBody() {
       Alert.alert(t('tables.error.nameRequired'));
       return;
     }
+    if (!isCompletePhoneBr(comandaPhone)) {
+      Alert.alert(t('tables.error.phoneRequired'));
+      return;
+    }
     setOpeningComanda(true);
     try {
       await openNewTableSession(enterpriseId, {
         table,
         customerName: name,
-        customerPhone: comandaPhone.trim() || undefined,
+        customerPhone: comandaPhone,
         waiterUid: user.uid,
         waiterName: user.displayName ?? 'Garçom',
       });
@@ -156,8 +161,8 @@ function OpenComandaBody() {
             <TextField
               label={t('tables.customerPhone')}
               value={comandaPhone}
-              onChangeText={setComandaPhone}
-              placeholder={t('tables.customerPhone')}
+              onChangeText={(v) => setComandaPhone(formatPhoneBr(v))}
+              placeholder="(91) 98888-7777"
               keyboardType="phone-pad"
               returnKeyType="done"
             />
@@ -176,7 +181,13 @@ function OpenComandaBody() {
                 label={t('tables.confirm')}
                 onPress={handleOpenComanda}
                 loading={openingComanda}
-                disabled={openingComanda || Boolean(cashClosed) || !table}
+                disabled={
+                  openingComanda ||
+                  Boolean(cashClosed) ||
+                  !table ||
+                  !comandaName.trim() ||
+                  !isCompletePhoneBr(comandaPhone)
+                }
               />
             </View>
           </View>

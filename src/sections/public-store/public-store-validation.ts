@@ -20,6 +20,17 @@ export type TableOrderFormValues = zod.infer<typeof TableOrderSchema>;
 
 // ----------------------------------------------------------------------
 
+export const TableClaimSchema = zod.object({
+  firstName: zod.string().trim().min(2, 'Informe seu primeiro nome (mínimo 2 letras).'),
+  phone: zod
+    .string()
+    .trim()
+    .refine((val) => isCompletePhoneBr(val), 'Informe um telefone/WhatsApp válido com DDD.'),
+});
+export type TableClaimFormValues = zod.infer<typeof TableClaimSchema>;
+
+// ----------------------------------------------------------------------
+
 export const PublicOrdersLookupSchema = zod.object({
   phone: zod
     .string()

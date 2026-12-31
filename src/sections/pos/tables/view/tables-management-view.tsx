@@ -33,6 +33,7 @@ import { useEnterpriseProductsStore } from 'src/hooks/use-enterprise-products-st
 
 import { fCurrency } from 'src/utils/format-number';
 import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
+import { digitsOnly, formatPhoneBr, isCompletePhoneBr } from 'src/utils/br-docs';
 
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
@@ -88,6 +89,10 @@ export function TablesManagementView() {
   const [qrTable, setQrTable] = useState<DiningTable | null>(null);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [sessionPhoneDraft, setSessionPhoneDraft] = useState<{
+    sessionId: string;
+    value: string;
+  } | null>(null);
   const [ticketOrder, setTicketOrder] = useState<OnlineOrder | null>(null);
   const [busy, setBusy] = useState(false);
   const [globalTablesEnabled, setGlobalTablesEnabled] = useState(true);
@@ -179,6 +184,14 @@ export function TablesManagementView() {
     return orders.filter((o) => o.tableSessionId === selectedSession.id);
   }, [orders, selectedSession]);
 
+  const sessionPhoneFillKey = selectedSession?.id ?? '__new__';
+  const sessionPhoneFill =
+    sessionPhoneDraft && sessionPhoneDraft.sessionId === sessionPhoneFillKey
+      ? sessionPhoneDraft.value
+      : formatPhoneBr(
+          isCompletePhoneBr(selectedSession?.customerPhone) ? '' : selectedSession?.customerPhone
+        );
+
   const occupiedCount = tables.filter(
     (t) => t.status === 'occupied' || (sessionsByTableId.get(t.id)?.length || 0) > 0
   ).length;
@@ -209,14 +222,18 @@ export function TablesManagementView() {
   );
 
   const handleCreateIndividualSession = useCallback(
-    async (customerName: string, customerPhone?: string) => {
+    async (customerName: string, customerPhone: string) => {
       if (!enterpriseId || !selectedTable || !user) return;
+      if (!isCompletePhoneBr(customerPhone)) {
+        toast.error('Informe o telefone/WhatsApp da comanda com DDD.');
+        return;
+      }
       setBusy(true);
       try {
         const newId = await openNewTableSession(enterpriseId, {
           table: selectedTable,
           customerName,
-          customerPhone,
+          customerPhone: digitsOnly(customerPhone),
           waiterUid: String(user.id || user.uid || ''),
           waiterName: String(user.displayName || user.email || 'Garçom'),
         });
@@ -232,8 +249,18 @@ export function TablesManagementView() {
   );
 
   const handleSubmitWaiterOrder = useCallback(
-    async (items: OnlineOrderItem[], notes?: string) => {
-      if (!enterpriseId || !selectedTable || !user) return;
+    async (items: OnlineOrderItem[], notes?: string): Promise<boolean> => {
+      if (!enterpriseId || !selectedTable || !user) return false;
+      const sessionHasPhone = isCompletePhoneBr(selectedSession?.customerPhone);
+      const fillHasPhone = isCompletePhoneBr(sessionPhoneFill);
+      if (selectedSession && !sessionHasPhone && !fillHasPhone) {
+        toast.error('Informe o telefone/WhatsApp da comanda com DDD.');
+        return false;
+      }
+      if (!selectedSession && !fillHasPhone) {
+        toast.error('Informe o telefone/WhatsApp da comanda com DDD.');
+        return false;
+      }
       setBusy(true);
       try {
         const waiterName = String(user.displayName || user.email || 'Garçom');
@@ -244,18 +271,22 @@ export function TablesManagementView() {
           waiterName,
           items,
           notes,
+          customerPhone: sessionHasPhone ? undefined : digitsOnly(sessionPhoneFill),
         });
         if (!selectedSession) {
           setSelectedSessionId(res.sessionId);
         }
+        setSessionPhoneDraft(null);
         toast.success(`Pedido ${res.code} enviado para Em Preparo no Kanban!`);
+        return true;
       } catch (error) {
         toast.error(getFirebaseErrorMessage(error, 'Erro ao lançar pedido na mesa'));
+        return false;
       } finally {
         setBusy(false);
       }
     },
-    [enterpriseId, selectedSession, selectedTable, user]
+    [enterpriseId, selectedSession, selectedTable, sessionPhoneFill, user]
   );
 
   const handleToggleGlobalTables = useCallback(async () => {
@@ -889,9 +920,17 @@ export function TablesManagementView() {
         busy={busy}
         onSelectSession={(id) => setSelectedSessionId(id)}
         onCreateSession={handleCreateIndividualSession}
+        sessionPhoneFill={sessionPhoneFill}
+        onSessionPhoneFillChange={(value) =>
+          setSessionPhoneDraft({
+            sessionId: sessionPhoneFillKey,
+            value: formatPhoneBr(value),
+          })
+        }
         onClose={() => {
           setSelectedTableId(null);
           setSelectedSessionId(null);
+          setSessionPhoneDraft(null);
         }}
         onSubmitOrder={handleSubmitWaiterOrder}
         onCloseTable={handleCloseTable}

@@ -48,4 +48,13 @@ describe('mapWriteError', () => {
       })
     ).toBe('pos.error.generic');
   });
+
+  it('maps functions/permission-denied to error.permissionDenied', () => {
+    expect(
+      mapWriteError({ code: 'functions/permission-denied' }, t, {
+        noNetwork: 'tables.error.noNetwork',
+        generic: 'tables.error.deliver',
+      })
+    ).toBe('error.permissionDenied');
+  });
 });

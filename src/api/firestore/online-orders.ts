@@ -544,16 +544,16 @@ export function getPublicStorefrontCf(slug: string): Promise<PublicStorefront> {
 
 export async function placeOnlineOrderCf(
   input: PlaceOnlineOrderInput
-): Promise<{ orderId: string; code: string }> {
+): Promise<{ orderId: string; code: string; claimToken?: string }> {
   const publicAuth = getPublicCustomerAuth();
   if (publicAuth) {
     await publicAuth.authStateReady();
   }
   const publicFunctions = publicAuth?.currentUser ? getPublicCustomerFunctions() : null;
-  const fn = httpsCallable<PlaceOnlineOrderInput, { orderId: string; code: string }>(
-    publicFunctions || FUNCTIONS,
-    'placeOnlineOrder'
-  );
+  const fn = httpsCallable<
+    PlaceOnlineOrderInput,
+    { orderId: string; code: string; claimToken?: string }
+  >(publicFunctions || FUNCTIONS, 'placeOnlineOrder');
   const result = await fn(input);
   return result.data;
 }
@@ -642,6 +642,12 @@ export type PublicTablePendingAlert = {
   createdAt: string;
 };
 
+export type PublicTableClaimableSession = {
+  id: string;
+  customerName: string;
+  orderCount: number;
+};
+
 export type PublicTableSessionStatus = {
   table: {
     id: string;
@@ -665,6 +671,8 @@ export type PublicTableSessionStatus = {
     openedAt: string;
   } | null;
   orders: PublicTableSessionOrder[];
+  claimableSessions?: PublicTableClaimableSession[];
+  claimToken?: string;
 };
 
 export function getPublicOrderStatusCf(
@@ -680,13 +688,34 @@ export function getPublicOrderStatusCf(
 export async function getPublicTableSessionStatusCf(
   slug: string,
   tableCode: string,
-  customerPhone?: string
+  customerPhone?: string,
+  claimToken?: string
 ): Promise<PublicTableSessionStatus> {
   const res = await call<
-    { slug: string; tableCode: string; customerPhone?: string },
+    { slug: string; tableCode: string; customerPhone?: string; claimToken?: string },
     { tableStatus: PublicTableSessionStatus }
-  >('getPublicOrderStatus', { slug, tableCode, customerPhone });
+  >('getPublicOrderStatus', { slug, tableCode, customerPhone, claimToken });
   return res.tableStatus;
+}
+
+export async function claimTableSessionCf(input: {
+  slug: string;
+  tableCode: string;
+  sessionId: string;
+  customerName: string;
+  customerPhone: string;
+}): Promise<{ tableStatus: PublicTableSessionStatus; claimToken?: string }> {
+  return call<
+    {
+      action: 'claimTableSession';
+      slug: string;
+      tableCode: string;
+      sessionId: string;
+      customerName: string;
+      customerPhone: string;
+    },
+    { tableStatus: PublicTableSessionStatus; claimToken?: string }
+  >('getPublicOrderStatus', { action: 'claimTableSession', ...input });
 }
 
 export type TableAttentionType =

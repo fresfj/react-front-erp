@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
 const { getFirestore } = require('firebase-admin/firestore');
 
@@ -13,6 +15,16 @@ const {
   computeEffectiveProductPrice,
   buildPublicStoreIndexSummary,
   buildStoreMenuJsonLd,
+  phoneDigits: domainPhoneDigits,
+  normalizeNationalPhone,
+  isCompleteTablePhone,
+  phonesMatch: domainPhonesMatch,
+  hashClaimToken,
+  matchPublicTableSession,
+  listClaimableSessions,
+  evaluateClaimAttempt,
+  evaluateTableFulfillmentTransition,
+  matchTableSessionForQrOrder,
 } = require('./online-orders-domain');
 const { normalizeBrPhoneDigits } = require('./mcp/mcp-auth-otp');
 const {
@@ -1185,6 +1197,9 @@ async function placeOnlineOrderInternal(data, options = {}) {
   if (!customerName || (deliveryType !== 'table' && !customerPhone)) {
     throw new HttpsError('invalid-argument', 'customerName and customerPhone required');
   }
+  if (deliveryType === 'table' && !isCompleteTablePhone(customerPhone)) {
+    throw new HttpsError('invalid-argument', 'Informe um telefone válido com DDD');
+  }
 
   const rawItems = Array.isArray(data?.items) ? data.items : [];
   if (rawItems.length === 0) {
@@ -1426,10 +1441,13 @@ async function placeOnlineOrderInternal(data, options = {}) {
   let tableSessionId = null;
   let linkedCustomerName = customerName;
   let linkedCustomerPhone = customerPhone;
+  let claimToken;
   let docData;
 
   try {
     if (tableContext) {
+      const persistedPhone = normalizeNationalPhone(customerPhone);
+      linkedCustomerPhone = persistedPhone;
       const openSessionsSnap = await db()
         .collection(`enterprises/${ctx.enterpriseId}/tableSessions`)
         .where('tableId', '==', tableContext.id)
@@ -1439,21 +1457,12 @@ async function placeOnlineOrderInternal(data, options = {}) {
         .map((d) => ({ id: d.id, ref: d.ref, ...(d.data() || {}) }))
         .filter((s) => s.status === 'open');
 
-      const incomingDigits = phoneDigits(customerPhone);
-      const matchedSession = openSessions.find((s) => {
-        if (incomingDigits.length >= 10 && s.customerPhone) {
-          return phonesMatch(s.customerPhone, customerPhone);
-        }
-        return (
-          String(s.customerName || '').trim().toLowerCase() ===
-          String(customerName || '').trim().toLowerCase()
-        );
-      });
+      const matchedSession = matchTableSessionForQrOrder(openSessions, persistedPhone);
 
       if (matchedSession) {
         tableSessionId = matchedSession.id;
         linkedCustomerName = String(matchedSession.customerName || customerName);
-        linkedCustomerPhone = String(matchedSession.customerPhone || customerPhone);
+        linkedCustomerPhone = normalizeNationalPhone(matchedSession.customerPhone || persistedPhone);
         const nextSub = roundMoney(Number(matchedSession.subtotal || 0) + subtotal);
         await matchedSession.ref.update({
           orderIds: [...(Array.isArray(matchedSession.orderIds) ? matchedSession.orderIds : []), ref.id],
@@ -1471,6 +1480,7 @@ async function placeOnlineOrderInternal(data, options = {}) {
           tableNumber: String(tableContext.number || ''),
           status: 'open',
           openedByType: 'customer',
+          claimedBy: 'customer',
           customerName: linkedCustomerName,
           customerPhone: linkedCustomerPhone,
           orderIds: [ref.id],
@@ -1586,6 +1596,21 @@ async function placeOnlineOrderInternal(data, options = {}) {
     throw writeErr;
   }
 
+  if (tableSessionId) {
+    const sessRef = db().doc(`enterprises/${ctx.enterpriseId}/tableSessions/${tableSessionId}`);
+    const sessSnap = await sessRef.get();
+    const sessData = sessSnap.data() || {};
+    if (!String(sessData.claimTokenHash || '').trim()) {
+      claimToken = mintClaimToken();
+      await sessRef.update({
+        claimTokenHash: hashClaimToken(claimToken),
+        claimedAt: timestamp,
+        claimedBy: sessData.claimedBy || 'customer',
+        updatedAt: timestamp,
+      });
+    }
+  }
+
   if (loyaltyRedemption.redeemed && loyaltyRedemption.card) {
     await notifyWalletPassSync({
       firestore: db(),
@@ -1665,7 +1690,7 @@ async function placeOnlineOrderInternal(data, options = {}) {
     }),
   ]);
 
-  return { orderId: ref.id, code };
+  return claimToken ? { orderId: ref.id, code, claimToken } : { orderId: ref.id, code };
 }
 
 exports.placeOnlineOrderInternal = placeOnlineOrderInternal;
@@ -2051,7 +2076,7 @@ exports.rejectOnlineOrder = onCall(async (request) => {
 });
 
 function phoneDigits(val) {
-  return String(val || '').replace(/\D/g, '');
+  return domainPhoneDigits(val);
 }
 
 function phonesMatch(a, b) {
@@ -2064,6 +2089,51 @@ function phonesMatch(a, b) {
   const tailB = dbVal.slice(-11);
   if (tailA === tailB) return true;
   return da.slice(-10) === dbVal.slice(-10);
+}
+
+function mintClaimToken() {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+function callerIp(request) {
+  const forwarded = String(request.rawRequest?.headers?.['x-forwarded-for'] || '')
+    .split(',')[0]
+    .trim();
+  return forwarded || String(request.rawRequest?.ip || '0.0.0.0');
+}
+
+async function assertPublicTableRateLimit({ ip, slug, kind }) {
+  const windowMs = kind === 'claim' ? 10 * 60 * 1000 : 60 * 1000;
+  const max = kind === 'claim' ? 8 : 40;
+  const windowId = Math.floor(Date.now() / windowMs);
+  const id = `${kind}_${slug}_${ip}_${windowId}`.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 700);
+  const ref = db().doc(`publicCallableRateLimits/${id}`);
+  await db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const count = Number(snap.data()?.count || 0) + 1;
+    if (count > max) {
+      throw new HttpsError('resource-exhausted', 'Muitas tentativas. Aguarde e tente de novo.');
+    }
+    tx.set(ref, { count, kind, slug, updatedAt: new Date().toISOString() }, { merge: true });
+  });
+}
+
+async function resolvePublicTableByCode(enterpriseId, rawTableCode) {
+  const tablesSnap = await db()
+    .collection(`enterprises/${enterpriseId}/tables`)
+    .where('active', '==', true)
+    .get();
+
+  return (
+    tablesSnap.docs.find((d) => {
+      const td = d.data() || {};
+      return (
+        normalizeStoreSlug(td.qrCodeSlug || '') === rawTableCode ||
+        normalizeStoreSlug(`mesa-${td.number || ''}`) === rawTableCode ||
+        normalizeStoreSlug(td.number || '') === rawTableCode
+      );
+    }) || null
+  );
 }
 
 async function resolveEnterpriseBySlug(rawSlug) {
@@ -2239,25 +2309,19 @@ exports.listPublicOrdersByPhone = onCall(LOW_CPU_CALLABLE_OPTS, async (request) 
   return { orders: latestOrders, matchedCustomerName };
 });
 
-async function loadPublicTableStatus(enterpriseId, enterprise, rawTableCodeInput, rawCustomerPhone) {
+async function loadPublicTableStatus(
+  enterpriseId,
+  enterprise,
+  rawTableCodeInput,
+  rawCustomerPhone,
+  rawClaimToken
+) {
   const rawTableCode = normalizeStoreSlug(rawTableCodeInput || '');
   if (!rawTableCode) {
     throw new HttpsError('invalid-argument', 'tableCode required');
   }
 
-  const tablesSnap = await db()
-    .collection(`enterprises/${enterpriseId}/tables`)
-    .where('active', '==', true)
-    .get();
-
-  const matchedTableDoc = tablesSnap.docs.find((d) => {
-    const td = d.data() || {};
-    return (
-      normalizeStoreSlug(td.qrCodeSlug || '') === rawTableCode ||
-      normalizeStoreSlug(`mesa-${td.number || ''}`) === rawTableCode ||
-      normalizeStoreSlug(td.number || '') === rawTableCode
-    );
-  });
+  const matchedTableDoc = await resolvePublicTableByCode(enterpriseId, rawTableCode);
 
   if (!matchedTableDoc) {
     throw new HttpsError('not-found', 'Table not found');
@@ -2287,8 +2351,9 @@ async function loadPublicTableStatus(enterpriseId, enterprise, rawTableCodeInput
     pendingAlert: rawPendingAlert,
   };
 
-  const callerDigits = phoneDigits(rawCustomerPhone || '');
-  if (callerDigits.length < 10) {
+  const trimmedToken = String(rawClaimToken || '').trim();
+  const hasCompletePhone = isCompleteTablePhone(rawCustomerPhone);
+  if (!hasCompletePhone && !trimmedToken) {
     return { table: tableInfo, session: null, orders: [] };
   }
 
@@ -2297,19 +2362,57 @@ async function loadPublicTableStatus(enterpriseId, enterprise, rawTableCodeInput
     .where('tableId', '==', matchedTableDoc.id)
     .get();
 
-  const matchedSessDoc = openSessionsSnap.docs.find((d) => {
-    const s = d.data() || {};
-    return s.status === 'open' && phonesMatch(s.customerPhone, rawCustomerPhone);
+  const sessionRows = openSessionsSnap.docs
+    .map((d) => {
+      const data = d.data() || {};
+      return {
+        id: d.id,
+        tableId: String(data.tableId || matchedTableDoc.id),
+        status: data.status,
+        customerName: data.customerName,
+        customerPhone: data.customerPhone,
+        claimTokenHash: data.claimTokenHash,
+        claimedBy: data.claimedBy,
+        orderIds: data.orderIds,
+        waiterName: data.waiterName,
+        openedAt: data.openedAt,
+        total: data.total,
+      };
+    })
+    .filter((s) => s.status === 'open');
+
+  const tokenHash = trimmedToken ? hashClaimToken(trimmedToken) : '';
+  const matched = matchPublicTableSession(sessionRows, {
+    customerPhone: rawCustomerPhone,
+    claimTokenHash: tokenHash,
   });
 
-  if (!matchedSessDoc) {
-    return { table: tableInfo, session: null, orders: [] };
+  if (!matched) {
+    const claimableSessions = hasCompletePhone ? listClaimableSessions(sessionRows) : undefined;
+    return {
+      table: tableInfo,
+      session: null,
+      orders: [],
+      ...(claimableSessions ? { claimableSessions } : {}),
+    };
   }
 
-  const sess = matchedSessDoc.data() || {};
+  let claimToken;
+  if (!String(matched.claimTokenHash || '').trim()) {
+    claimToken = mintClaimToken();
+    await db()
+      .doc(`enterprises/${enterpriseId}/tableSessions/${matched.id}`)
+      .update({
+        claimTokenHash: hashClaimToken(claimToken),
+        claimedAt: new Date().toISOString(),
+        claimedBy: matched.claimedBy || (matched.customerPhone ? 'waiter' : 'customer'),
+        updatedAt: new Date().toISOString(),
+      });
+  }
+
   const ordersSnap = await db()
     .collection(`enterprises/${enterpriseId}/onlineOrders`)
-    .where('tableSessionId', '==', matchedSessDoc.id)
+    .where('tableSessionId', '==', matched.id)
     .get();
 
   const orders = ordersSnap.docs
@@ -2333,23 +2436,118 @@ async function loadPublicTableStatus(enterpriseId, enterprise, rawTableCodeInput
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
   const computedTotal = roundMoney(
-    orders.length > 0 ? orders.reduce((acc, o) => acc + o.total, 0) : Number(sess.total || 0)
+    orders.length > 0 ? orders.reduce((acc, o) => acc + o.total, 0) : Number(matched.total || 0)
   );
 
   return {
     table: tableInfo,
     session: {
-      id: matchedSessDoc.id,
+      id: matched.id,
       status: 'open',
-      customerName: sess.customerName ? String(sess.customerName) : undefined,
-      customerPhone: sess.customerPhone ? String(sess.customerPhone) : undefined,
-      waiterName: sess.waiterName ? String(sess.waiterName) : undefined,
+      customerName: matched.customerName ? String(matched.customerName) : undefined,
+      customerPhone: matched.customerPhone ? String(matched.customerPhone) : undefined,
+      waiterName: matched.waiterName ? String(matched.waiterName) : undefined,
       subtotal: computedTotal,
       total: computedTotal,
-      openedAt: String(sess.openedAt || ''),
+      openedAt: String(matched.openedAt || ''),
     },
     orders,
+    ...(claimToken ? { claimToken } : {}),
   };
+}
+
+async function handleClaimTableSession(enterpriseId, enterprise, data) {
+  const rawTableCode = normalizeStoreSlug(data?.tableCode || '');
+  const sessionId = String(data?.sessionId || '').trim();
+  const customerName = String(data?.customerName || '').trim();
+  const customerPhone = normalizeNationalPhone(data?.customerPhone);
+  if (!rawTableCode || !sessionId) {
+    throw new HttpsError('invalid-argument', 'tableCode and sessionId required');
+  }
+
+  const matchedTableDoc = await resolvePublicTableByCode(enterpriseId, rawTableCode);
+  if (!matchedTableDoc) {
+    throw new HttpsError('not-found', 'Table not found');
+  }
+  const tableId = matchedTableDoc.id;
+  const sessRef = db().doc(`enterprises/${enterpriseId}/tableSessions/${sessionId}`);
+  const claimToken = mintClaimToken();
+  const claimTokenHash = hashClaimToken(claimToken);
+
+  const txResult = await db().runTransaction(async (tx) => {
+    const openSnap = await tx.get(
+      db().collection(`enterprises/${enterpriseId}/tableSessions`).where('tableId', '==', tableId)
+    );
+    const openSessions = openSnap.docs
+      .map((d) => {
+        const row = d.data() || {};
+        return {
+          id: d.id,
+          ...row,
+          tableId: String(row.tableId || tableId),
+        };
+      })
+      .filter((s) => String(s.status || '') === 'open');
+    const session = openSessions.find((s) => s.id === sessionId) || null;
+    const verdict = evaluateClaimAttempt({
+      session,
+      tableId,
+      customerName,
+      customerPhone,
+      openSessions,
+    });
+    if (!verdict.ok) {
+      if (verdict.code === 'phone-owns-other') {
+        return { status: 'phone-owns-other' };
+      }
+      if (verdict.code === 'already-exists') {
+        return { status: 'already-exists' };
+      }
+      if (verdict.code === 'not-found') {
+        return { status: 'not-found' };
+      }
+      throw new HttpsError(verdict.code, 'Não foi possível reivindicar a comanda.');
+    }
+    tx.update(sessRef, {
+      customerPhone,
+      customerName: String(session.customerName || '').trim() || customerName,
+      claimTokenHash,
+      claimedAt: new Date().toISOString(),
+      claimedBy: 'customer',
+      updatedAt: new Date().toISOString(),
+    });
+    return { status: 'claimed' };
+  });
+
+  if (txResult.status === 'already-exists') {
+    throw new HttpsError('already-exists', 'Não foi possível reivindicar a comanda.');
+  }
+  if (txResult.status === 'not-found') {
+    throw new HttpsError('not-found', 'Não foi possível reivindicar a comanda.');
+  }
+
+  const owned = await loadPublicTableStatus(
+    enterpriseId,
+    enterprise,
+    rawTableCode,
+    customerPhone,
+    null
+  );
+
+  if (txResult.status === 'phone-owns-other') {
+    if (!owned.session) {
+      throw new HttpsError('already-exists', 'Esta comanda já foi reivindicada.');
+    }
+    return {
+      tableStatus: owned,
+      ...(owned.claimToken ? { claimToken: owned.claimToken } : {}),
+    };
+  }
+
+  if (txResult.status !== 'claimed' || !owned.session) {
+    throw new HttpsError('already-exists', 'Esta comanda já foi reivindicada.');
+  }
+  return { tableStatus: owned, claimToken };
 }
 
 async function handleRequestTableAttention(enterpriseId, data) {
@@ -2391,7 +2589,7 @@ async function handleRequestTableAttention(enterpriseId, data) {
   const openSessions = openSessionsSnap.docs.filter((d) => (d.data() || {}).status === 'open');
   const rawCustomerPhone = String(data?.customerPhone || '').trim();
   const matchedSessDoc =
-    openSessions.find((d) => phonesMatch((d.data() || {}).customerPhone, rawCustomerPhone)) ||
+    openSessions.find((d) => domainPhonesMatch((d.data() || {}).customerPhone, rawCustomerPhone)) ||
     openSessions[0] ||
     null;
   const sess = matchedSessDoc ? matchedSessDoc.data() || {} : {};
@@ -2447,17 +2645,26 @@ async function handleRequestTableAttention(enterpriseId, data) {
 
 exports.getPublicOrderStatus = onCall(async (request) => {
   const { enterpriseId, enterprise } = await resolveEnterpriseBySlug(request.data?.slug);
+  const slug = normalizeStoreSlug(request.data?.slug);
+  const ip = callerIp(request);
 
   if (request.data?.action === 'requestTableAttention') {
     return handleRequestTableAttention(enterpriseId, request.data);
   }
 
+  if (request.data?.action === 'claimTableSession') {
+    await assertPublicTableRateLimit({ ip, slug, kind: 'claim' });
+    return handleClaimTableSession(enterpriseId, enterprise, request.data);
+  }
+
   if (request.data?.tableCode) {
+    await assertPublicTableRateLimit({ ip, slug, kind: 'status' });
     const tableStatus = await loadPublicTableStatus(
       enterpriseId,
       enterprise,
       request.data.tableCode,
-      request.data.customerPhone
+      request.data.customerPhone,
+      request.data.claimToken
     );
     return { tableStatus };
   }
@@ -2490,71 +2697,83 @@ exports.updateOnlineOrderStatus = onCall(async (request) => {
   assertTenantPosAccess(request, enterpriseId);
 
   const orderRef = db().doc(`enterprises/${enterpriseId}/onlineOrders/${orderId}`);
-  const orderSnap = await orderRef.get();
-  if (!orderSnap.exists) throw new HttpsError('not-found', 'Order not found');
-  const orderData = orderSnap.data() || {};
-  if (orderData.status !== 'accepted') {
-    throw new HttpsError('failed-precondition', 'Only accepted orders can progress');
-  }
+  const txResult = await db().runTransaction(async (tx) => {
+    const orderSnap = await tx.get(orderRef);
+    if (!orderSnap.exists) throw new HttpsError('not-found', 'Order not found');
+    const orderData = orderSnap.data() || {};
+    if (orderData.status !== 'accepted') {
+      throw new HttpsError('failed-precondition', 'Only accepted orders can progress');
+    }
 
-  const stageTimestamp = nowIso();
-  const stageFieldMap = {
-    accepted: 'acceptedAt',
-    preparing: 'preparingAt',
-    ready: 'readyAt',
-    out_for_delivery: 'dispatchedAt',
-    delivered: 'deliveredAt',
-  };
-  const stageField = stageFieldMap[fulfillmentStatus];
-  const statusUpdate = {
-    fulfillmentStatus,
-    updatedAt: stageTimestamp,
-  };
-  if (stageField && !orderData[stageField]) {
-    statusUpdate[stageField] = stageTimestamp;
-  }
+    const verdict = evaluateTableFulfillmentTransition(orderData, fulfillmentStatus);
+    if (!verdict.ok) {
+      throw new HttpsError('failed-precondition', 'Table order can only be delivered from ready');
+    }
+    if (verdict.action === 'idempotent') {
+      return { fulfillmentStatus: 'delivered', orderData, skipNotify: true };
+    }
 
-  await orderRef.update(statusUpdate);
+    const stageTimestamp = nowIso();
+    const stageFieldMap = {
+      accepted: 'acceptedAt',
+      preparing: 'preparingAt',
+      ready: 'readyAt',
+      out_for_delivery: 'dispatchedAt',
+      delivered: 'deliveredAt',
+    };
+    const stageField = stageFieldMap[fulfillmentStatus];
+    const statusUpdate = {
+      fulfillmentStatus,
+      updatedAt: stageTimestamp,
+    };
+    if (stageField && !orderData[stageField]) {
+      statusUpdate[stageField] = stageTimestamp;
+    }
+    tx.update(orderRef, statusUpdate);
+    return { fulfillmentStatus, orderData, skipNotify: false };
+  });
 
-  // Notificação automática WhatsApp de avanço de etapa (Plano Ultra ativo)
-  const eventMap = {
-    preparing: 'orderPreparing',
-    out_for_delivery: 'orderOutForDelivery',
-    delivered: 'orderDelivered',
-  };
-  const waEvent = eventMap[fulfillmentStatus];
-  if (waEvent && orderData.customerPhone) {
-    const entSnap = await db().doc(`enterprises/${enterpriseId}`).get();
-    if (entSnap.exists) {
-      const enterprise = { id: entSnap.id, ...entSnap.data() };
-      const store = enterprise.onlineStore || {};
-      const storeName = String(enterprise.tradeName || enterprise.name || '');
-      const statusEntrega =
-        orderData.deliveryType === 'delivery'
-          ? 'Seu pedido *saiu para entrega*! Fique atento ao entregador.'
-          : 'Seu pedido está *pronto para retirada no balcão*!';
-      const avaliacao = store.googleReviewUrl
-        ? `\n\n⭐ Gostou? Avalie nossa loja:\n${store.googleReviewUrl}`
-        : '';
+  if (!txResult.skipNotify) {
+    const eventMap = {
+      preparing: 'orderPreparing',
+      out_for_delivery: 'orderOutForDelivery',
+      delivered: 'orderDelivered',
+    };
+    const waEvent = eventMap[fulfillmentStatus];
+    const orderData = txResult.orderData || {};
+    if (waEvent && orderData.customerPhone) {
+      const entSnap = await db().doc(`enterprises/${enterpriseId}`).get();
+      if (entSnap.exists) {
+        const enterprise = { id: entSnap.id, ...entSnap.data() };
+        const store = enterprise.onlineStore || {};
+        const storeName = String(enterprise.tradeName || enterprise.name || '');
+        const statusEntrega =
+          orderData.deliveryType === 'delivery'
+            ? 'Seu pedido *saiu para entrega*! Fique atento ao entregador.'
+            : 'Seu pedido está *pronto para retirada no balcão*!';
+        const avaliacao = store.googleReviewUrl
+          ? `\n\n⭐ Gostou? Avalie nossa loja:\n${store.googleReviewUrl}`
+          : '';
 
-      await dispatchEnterpriseWhatsappEvent({
-        enterpriseId,
-        enterprise,
-        event: waEvent,
-        recipientPhone: orderData.customerPhone,
-        orderId,
-        vars: {
-          cliente: orderData.customerName || 'Cliente',
-          codigo: orderData.code || orderId,
-          loja: storeName,
-          statusEntrega,
-          avaliacao,
-        },
-      });
+        await dispatchEnterpriseWhatsappEvent({
+          enterpriseId,
+          enterprise,
+          event: waEvent,
+          recipientPhone: orderData.customerPhone,
+          orderId,
+          vars: {
+            cliente: orderData.customerName || 'Cliente',
+            codigo: orderData.code || orderId,
+            loja: storeName,
+            statusEntrega,
+            avaliacao,
+          },
+        });
+      }
     }
   }
 
-  return { fulfillmentStatus };
+  return { fulfillmentStatus: txResult.fulfillmentStatus };
 });
 
 function escapeHtmlAttr(str) {

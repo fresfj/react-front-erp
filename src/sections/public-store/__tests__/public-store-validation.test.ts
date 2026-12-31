@@ -2,6 +2,7 @@ import { it, expect, describe } from 'vitest';
 
 import {
   TableOrderSchema,
+  TableClaimSchema,
   buildSchedulingDays,
   validateCheckoutForm,
   buildSchedulingTimeSlots,
@@ -20,6 +21,13 @@ describe('public-store-validation', () => {
       notes: 'Sem cebola',
     });
     expect(ok.success).toBe(true);
+  });
+
+  it('valida reivindicação da comanda (nome + telefone completo)', () => {
+    expect(TableClaimSchema.safeParse({ firstName: 'J', phone: '1199' }).success).toBe(false);
+    expect(
+      TableClaimSchema.safeParse({ firstName: 'Joao', phone: '(91) 98888-7777' }).success
+    ).toBe(true);
   });
 
   it('valida campos obrigatórios da consulta de Meus Pedidos', () => {

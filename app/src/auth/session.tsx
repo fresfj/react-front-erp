@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import {
   onAuthStateChanged,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
@@ -41,6 +42,7 @@ export type WaiterSession = {
   /** Whether the member is blocked (no access or inactive). */
   blocked: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  signInWithQrToken: (customToken: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
 };
@@ -186,6 +188,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     await signInWithEmailAndPassword(auth, email, password);
   }, []);
 
+  const signInWithQrToken = useCallback(async (customToken: string) => {
+    await signInWithCustomToken(auth, customToken);
+  }, []);
+
   const signOut = useCallback(async () => {
     const eid = enterpriseIdRef.current;
     if (eid) {
@@ -217,10 +223,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       loading,
       blocked,
       signIn,
+      signInWithQrToken,
       signOut,
       refreshSession,
     }),
-    [user, enterpriseId, role, permissions, canPos, loading, blocked, signIn, signOut, refreshSession]
+    [user, enterpriseId, role, permissions, canPos, loading, blocked, signIn, signInWithQrToken, signOut, refreshSession]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

@@ -1,3 +1,5 @@
+import { canAccessWaiterApp } from '@erp/core';
+
 import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import TableRow from '@mui/material/TableRow';
@@ -6,6 +8,7 @@ import TableCell from '@mui/material/TableCell';
 import IconButton from '@mui/material/IconButton';
 import ListItemText from '@mui/material/ListItemText';
 
+import { useTranslate } from 'src/locales';
 import {
   type TeamMember,
   ALL_MEMBER_PERMISSIONS,
@@ -20,12 +23,15 @@ import { usePopover, CustomPopover } from 'src/components/custom-popover';
 type Props = {
   row: TeamMember;
   isAdmin: boolean;
+  onOpenQr: () => void;
   onEditPermissions: () => void;
   onDeleteAccess: () => void;
 };
 
-export function TeamTableRow({ row, isAdmin, onEditPermissions, onDeleteAccess }: Props) {
+export function TeamTableRow({ row, isAdmin, onOpenQr, onEditPermissions, onDeleteAccess }: Props) {
+  const { t } = useTranslate('common');
   const popover = usePopover();
+  const canQr = row.active && canAccessWaiterApp(row.role, row.permissions);
 
   const getRoleLabel = () => {
     if (row.role === 'admin') return { label: 'Admin', color: 'primary' as const };
@@ -86,6 +92,18 @@ export function TeamTableRow({ row, isAdmin, onEditPermissions, onDeleteAccess }
           onClose={popover.onClose}
           slotProps={{ arrow: { placement: 'right-top' } }}
         >
+          {canQr && (
+            <MenuItem
+              onClick={() => {
+                popover.onClose();
+                onOpenQr();
+              }}
+            >
+              <Iconify icon="mdi:qrcode" />
+              {t('team.qr.menu')}
+            </MenuItem>
+          )}
+
           <MenuItem
             onClick={() => {
               popover.onClose();

@@ -1,6 +1,7 @@
 /**
- * Table detail screen: sessions list. Open comanda, menu, and pre-bill
- * open as root formSheet routes. Cart/notes live in the in-memory draft.
+ * Table detail screen: sessions list with kitchen order rows.
+ * Open comanda, menu, and pre-bill open as root formSheet routes.
+ * Cart/notes live in the in-memory draft.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,6 +17,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DiningTable, TableSession } from '@erp/core';
 
+import type { TableSessionOrder } from '@/api/orders';
+
+import { deliverTableOrder, subscribeTableOrders } from '@/api/orders';
 import {
   dismissTablePendingAlert,
   subscribeOpenTableSessions,
@@ -31,13 +35,29 @@ import { useNowTick } from '@/hooks/use-now-tick';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
 import { formatAlertWaitLabel } from '@/lib/alert-wait-label';
+import { formatPhoneBr } from '@/lib/phone-br';
 import { firstSearchParam } from '@/lib/route-params';
 import { TABLE_WRITE_ERROR_KEYS } from '@/lib/table-menu';
+import {
+  canDeliverTableOrder,
+  tableOrderStatusKey,
+  visibleTableOrderItems,
+} from '@/lib/table-order-status';
 import { mapWriteError } from '@/lib/write-error';
 import { openSessionChargeAmount } from '@/lib/table-session-amount';
 import { prepareTableDraftForSession } from '@/state/table-draft';
 
 // ----------------------------------------------------------------------
+
+const ORDERS_LOAD_ERROR_KEYS = {
+  noNetwork: TABLE_WRITE_ERROR_KEYS.noNetwork,
+  generic: 'tables.error.ordersLoad' as const,
+};
+
+const DELIVER_ERROR_KEYS = {
+  noNetwork: TABLE_WRITE_ERROR_KEYS.noNetwork,
+  generic: 'tables.error.deliver' as const,
+};
 
 export default function TableScreen() {
   const router = useRouter();
@@ -54,6 +74,10 @@ export default function TableScreen() {
 
   const [allTables, setAllTables] = useState<DiningTable[]>([]);
   const [allSessions, setAllSessions] = useState<TableSession[]>([]);
+  const [orders, setOrders] = useState<TableSessionOrder[]>([]);
+  const [ordersError, setOrdersError] = useState('');
+  const [deliveringIds, setDeliveringIds] = useState<string[]>([]);
+  const [deliverErrorBySession, setDeliverErrorBySession] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [attending, setAttending] = useState(false);
   const [attendError, setAttendError] = useState('');
@@ -68,7 +92,7 @@ export default function TableScreen() {
     if (!enterpriseId) return undefined;
 
     // Existing loading reset when the tenant subscription restarts.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- keep current hydrate/subscribe flow
+     
     setLoading(true);
 
     unsubTables.current = subscribeTables(enterpriseId, (rows) => {
@@ -88,6 +112,45 @@ export default function TableScreen() {
 
   const table = allTables.find((tbl) => tbl.id === safeTableId) ?? null;
   const tableSessions = allSessions.filter((s) => s.tableId === safeTableId);
+  const sessionIdsKey = tableSessions
+    .map((s) => s.id)
+    .sort()
+    .join(',');
+
+  useEffect(() => {
+    if (!enterpriseId) {
+       
+      setOrders([]);
+      setOrdersError('');
+      return undefined;
+    }
+
+    const sessionIds = sessionIdsKey ? sessionIdsKey.split(',') : [];
+    const unsub = subscribeTableOrders(
+      enterpriseId,
+      sessionIds,
+      (rows) => {
+        setOrders(rows);
+        setOrdersError('');
+      },
+      (err) => {
+        setOrders([]);
+        setOrdersError(mapWriteError(err, t, ORDERS_LOAD_ERROR_KEYS));
+      }
+    );
+
+    return unsub;
+  }, [enterpriseId, sessionIdsKey, t]);
+
+  const ordersBySession = useMemo(() => {
+    const grouped = new Map<string, TableSessionOrder[]>();
+    orders.forEach((order) => {
+      const list = grouped.get(order.tableSessionId);
+      if (list) list.push(order);
+      else grouped.set(order.tableSessionId, [order]);
+    });
+    return grouped;
+  }, [orders]);
 
   const handleOpenMenu = useCallback(
     (session: TableSession) => {
@@ -127,6 +190,25 @@ export default function TableScreen() {
       setAttending(false);
     }
   }, [attending, enterpriseId, safeTableId, table, t]);
+
+  const handleDeliver = useCallback(
+    async (sessionId: string, orderId: string) => {
+      if (!enterpriseId || deliveringIds.includes(orderId)) return;
+      setDeliveringIds((prev) => [...prev, orderId]);
+      setDeliverErrorBySession((prev) => ({ ...prev, [sessionId]: '' }));
+      try {
+        await deliverTableOrder(enterpriseId, orderId);
+      } catch (err) {
+        setDeliverErrorBySession((prev) => ({
+          ...prev,
+          [sessionId]: mapWriteError(err, t, DELIVER_ERROR_KEYS),
+        }));
+      } finally {
+        setDeliveringIds((prev) => prev.filter((id) => id !== orderId));
+      }
+    },
+    [deliveringIds, enterpriseId, t]
+  );
 
   if (loading && !table) {
     return (
@@ -228,6 +310,8 @@ export default function TableScreen() {
 
         {attendError ? <UiAlert severity="error">{attendError}</UiAlert> : null}
 
+        {ordersError ? <UiAlert severity="error">{ordersError}</UiAlert> : null}
+
         <CashBanner />
 
         <Text variant="subtitle2" style={styles.sectionTitle}>
@@ -242,45 +326,117 @@ export default function TableScreen() {
             </Text>
           </View>
         ) : (
-          tableSessions.map((session) => (
-            <View key={session.id} style={styles.sessionCard}>
-              <View style={styles.sessionTop}>
-                <View style={styles.sessionInfo}>
-                  <Text variant="subtitle1" style={styles.sessionName}>
-                    {session.customerName ?? '—'}
-                  </Text>
-                  {session.customerPhone ? (
-                    <Text variant="caption" style={styles.sessionPhone}>
-                      {session.customerPhone}
+          tableSessions.map((session) => {
+            const sessionOrders = ordersBySession.get(session.id) ?? [];
+            const deliverError = deliverErrorBySession[session.id] ?? '';
+
+            return (
+              <View key={session.id} style={styles.sessionCard}>
+                <View style={styles.sessionTop}>
+                  <View style={styles.sessionInfo}>
+                    <Text variant="subtitle1" style={styles.sessionName}>
+                      {session.customerName ?? '—'}
                     </Text>
-                  ) : null}
-                  <Text variant="body2" style={styles.sessionSubtotal}>
-                    R$ {openSessionChargeAmount(session).toFixed(2).replace('.', ',')}
-                  </Text>
+                    {session.customerPhone ? (
+                      <Text variant="caption" style={styles.sessionPhone}>
+                        {formatPhoneBr(session.customerPhone)}
+                      </Text>
+                    ) : null}
+                    <Text variant="body2" style={styles.sessionSubtotal}>
+                      R$ {openSessionChargeAmount(session).toFixed(2).replace('.', ',')}
+                    </Text>
+                  </View>
+                  <View style={styles.sessionButtons}>
+                    <View style={[styles.sessionBtnWrap, cashClosed && styles.disabledBtn]}>
+                      <Button
+                        label={t('tables.menu')}
+                        size="small"
+                        variant="soft"
+                        disabled={Boolean(cashClosed)}
+                        onPress={() => handleOpenMenu(session)}
+                      />
+                    </View>
+                    <View style={styles.sessionBtnWrap}>
+                      <Button
+                        label={t('tables.preBill')}
+                        size="small"
+                        variant="soft"
+                        color="inherit"
+                        onPress={() => handleOpenPreBill(session)}
+                      />
+                    </View>
+                  </View>
                 </View>
-                <View style={styles.sessionButtons}>
-                  <View style={[styles.sessionBtnWrap, cashClosed && styles.disabledBtn]}>
-                    <Button
-                      label={t('tables.menu')}
-                      size="small"
-                      variant="soft"
-                      disabled={Boolean(cashClosed)}
-                      onPress={() => handleOpenMenu(session)}
-                    />
-                  </View>
-                  <View style={styles.sessionBtnWrap}>
-                    <Button
-                      label={t('tables.preBill')}
-                      size="small"
-                      variant="soft"
-                      color="inherit"
-                      onPress={() => handleOpenPreBill(session)}
-                    />
-                  </View>
+
+                {deliverError ? <UiAlert severity="error">{deliverError}</UiAlert> : null}
+
+                <View style={styles.ordersBlock}>
+                  <Text variant="subtitle2" style={styles.ordersTitle}>
+                    {t('tables.orders')}
+                  </Text>
+                  {sessionOrders.length === 0 ? (
+                    <Text variant="body2" style={styles.ordersNone}>
+                      {t('tables.orders.none')}
+                    </Text>
+                  ) : (
+                    sessionOrders.map((order) => {
+                      const { shown, extra } = visibleTableOrderItems(order.items);
+                      const statusKey = tableOrderStatusKey(order.fulfillmentStatus);
+                      const isReady = statusKey === 'tables.order.ready';
+                      const delivering = deliveringIds.includes(order.id);
+
+                      return (
+                        <View key={order.id} style={styles.orderRow}>
+                          <View style={styles.orderInfo}>
+                            <Text variant="subtitle2" style={styles.orderCode}>
+                              {`#${order.code}`}
+                            </Text>
+                            {shown.map((item, index) => (
+                              <Text
+                                key={`${order.id}-${index}`}
+                                variant="body2"
+                                style={styles.orderItem}
+                              >
+                                {`${item.qty} × ${item.productName}`}
+                              </Text>
+                            ))}
+                            {extra > 0 ? (
+                              <Text variant="caption" style={styles.orderItem}>
+                                {t('tables.order.moreItems', { count: extra })}
+                              </Text>
+                            ) : null}
+                            <Text
+                              variant="caption"
+                              style={[
+                                styles.orderStatus,
+                                isReady ? styles.orderStatusReady : null,
+                              ]}
+                            >
+                              {t(statusKey)}
+                            </Text>
+                          </View>
+                          {canDeliverTableOrder(order.fulfillmentStatus) ? (
+                            <View style={styles.deliverWrap}>
+                              <Button
+                                label={t('tables.order.deliver')}
+                                size="small"
+                                variant="soft"
+                                disabled={delivering}
+                                loading={delivering}
+                                onPress={() => {
+                                  void handleDeliver(session.id, order.id);
+                                }}
+                              />
+                            </View>
+                          ) : null}
+                        </View>
+                      );
+                    })
+                  )}
                 </View>
               </View>
-            </View>
-          ))
+            );
+          })
         )}
 
         <Button
@@ -304,6 +460,7 @@ type ThemeColor = ReturnType<typeof useTheme>['color'];
 type ThemeTokens = ReturnType<typeof useTheme>['tokens'];
 
 function createStyles(color: ThemeColor, tokens: ThemeTokens) {
+  const unit = tokens.spacing.unit;
   return StyleSheet.create({
     atendiBtn: {
       alignItems: 'center',
@@ -349,6 +506,11 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       backgroundColor: color.background.neutral,
       flex: 1,
     },
+    deliverWrap: {
+      justifyContent: 'center',
+      marginLeft: unit,
+      minHeight: tokens.touch.min,
+    },
     disabledBtn: {
       opacity: 0.4,
     },
@@ -392,6 +554,39 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       color: color.text.secondary,
       fontSize: 14,
       marginTop: 12,
+    },
+    orderCode: {
+      color: color.text.primary,
+    },
+    orderInfo: {
+      flex: 1,
+    },
+    orderItem: {
+      color: color.text.secondary,
+      marginTop: unit,
+    },
+    orderRow: {
+      alignItems: 'flex-start',
+      flexDirection: 'row',
+      marginTop: unit,
+    },
+    orderStatus: {
+      color: color.text.secondary,
+      marginTop: unit,
+    },
+    orderStatusReady: {
+      color: color.success.dark,
+    },
+    ordersBlock: {
+      marginTop: unit * 2,
+    },
+    ordersNone: {
+      color: color.text.disabled,
+      marginTop: unit,
+    },
+    ordersTitle: {
+      color: color.text.secondary,
+      textTransform: 'uppercase',
     },
     sessionBtnWrap: {
       marginLeft: 8,

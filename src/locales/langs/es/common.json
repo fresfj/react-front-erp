@@ -890,6 +890,16 @@
       "ctaSummary": "Continuar a Resumen",
       "ctaFinish": "Finalizar Pedido",
       "clear": "Limpiar"
+    },
+    "tableClaim": {
+      "title": "Ver mi cuenta",
+      "subtitle": "Informa nombre y teléfono para seguir solo tus pedidos.",
+      "pick": "Elige la cuenta abierta por el mesero",
+      "orders": "{{count}} pedido(s)",
+      "submit": "Continuar",
+      "claim": "Esta es mi cuenta",
+      "alreadyClaimed": "Otra persona ya se quedó con esa cuenta.",
+      "rateLimited": "Demasiados intentos. Espera e inténtalo de nuevo."
     }
   },
   "onlineOrders": {
@@ -1067,6 +1077,19 @@
     "createHeading": "Crear",
     "editHeading": "Editar",
     "newUser": "Nuevo usuario"
+  },
+  "team": {
+    "qr": {
+      "menu": "QR de la app",
+      "title": "QR de acceso · {{name}}",
+      "generate": "Generar",
+      "regenerate": "Regenerar",
+      "revoke": "Revocar",
+      "empty": "Este colaborador aún no tiene QR. Genérelo para mostrar la credencial.",
+      "confirmRegenerate": "El QR actual dejará de entrar. Quien ya inició sesión permanece.",
+      "confirmRevoke": "El QR dejará de entrar. Quien ya inició sesión permanece.",
+      "denied": "No se pudo actualizar el QR."
+    }
   },
   "company": {
     "editHeading": "Editar empresa",

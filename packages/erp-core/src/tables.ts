@@ -57,5 +57,7 @@ export type TableSession = {
   cashSessionId?: string;
   openedAt: string;
   closedAt?: string;
+  claimedAt?: string;
+  claimedBy?: 'customer' | 'waiter';
   updatedAt: string;
 };

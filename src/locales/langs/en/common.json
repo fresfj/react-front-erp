@@ -890,6 +890,16 @@
       "ctaSummary": "Continue to Summary",
       "ctaFinish": "Place Order",
       "clear": "Clear"
+    },
+    "tableClaim": {
+      "title": "View my bill",
+      "subtitle": "Enter your name and phone to follow only your own orders.",
+      "pick": "Choose the bill opened by the waiter",
+      "orders": "{{count}} order(s)",
+      "submit": "Continue",
+      "claim": "This is my bill",
+      "alreadyClaimed": "Someone else already claimed this bill.",
+      "rateLimited": "Too many attempts. Wait and try again."
     }
   },
   "onlineOrders": {
@@ -1067,6 +1077,19 @@
     "createHeading": "Create",
     "editHeading": "Edit",
     "newUser": "New user"
+  },
+  "team": {
+    "qr": {
+      "menu": "App QR",
+      "title": "Access QR · {{name}}",
+      "generate": "Generate",
+      "regenerate": "Regenerate",
+      "revoke": "Revoke",
+      "empty": "This collaborator has no QR yet. Generate one to show the badge.",
+      "confirmRegenerate": "The current QR will stop signing in. People already logged in stay in.",
+      "confirmRevoke": "The QR will stop signing in. People already logged in stay in.",
+      "denied": "Could not update the QR."
+    }
   },
   "company": {
     "editHeading": "Edit company",
