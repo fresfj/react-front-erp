@@ -1,14 +1,13 @@
-export const STAFF_ALERT_VIBRATE_PATTERN = [220, 80, 220, 80, 420];
+import {
+  formatStaffTableAlertCopy,
+  STAFF_ALERT_VIBRATE_PATTERN,
+  type StaffTableAlertCopyInput,
+} from '@erp/core';
+
+export type { StaffTableAlertCopyInput };
+export { formatStaffTableAlertCopy, STAFF_ALERT_VIBRATE_PATTERN };
 
 export type StaffTableAlertType = 'waiter_call' | 'bill_payment_online' | 'bill_payment_table';
-
-export type StaffTableAlertCopyInput = {
-  type?: string;
-  tableNumber?: string;
-  tableArea?: string;
-  waiterName?: string;
-  customerName?: string;
-};
 
 export type StaffPushMember = {
   uid?: string;
@@ -22,32 +21,6 @@ export type StaffTableAlertNotice = {
   title: string;
   body: string;
 };
-
-function tableLabel(tableNumber?: string): string {
-  const number = String(tableNumber || '').trim();
-  return number ? `Mesa ${number}` : 'Mesa';
-}
-
-export function formatStaffTableAlertCopy(alert: StaffTableAlertCopyInput): StaffTableAlertNotice {
-  const mesa = tableLabel(alert.tableNumber);
-  const type = alert.type === 'bill_payment_online' || alert.type === 'bill_payment_table'
-    ? alert.type
-    : 'waiter_call';
-
-  let title = `${mesa} está chamando o garçom`;
-  if (type === 'bill_payment_online') title = `${mesa} está pagando online`;
-  if (type === 'bill_payment_table') title = `${mesa} pediu a conta`;
-
-  const body = alert.waiterName
-    ? `Garçom da mesa: ${alert.waiterName}`
-    : alert.customerName
-      ? `Solicitante: ${alert.customerName}`
-      : alert.tableArea
-        ? `Área: ${alert.tableArea}`
-        : 'Aguardando atendimento na mesa';
-
-  return { title, body };
-}
 
 export function staffShouldReceiveTableAlert(member: StaffPushMember & { waiterUid?: string }): boolean {
   if (member.active === false) return false;

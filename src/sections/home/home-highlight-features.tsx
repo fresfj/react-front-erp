@@ -3,6 +3,7 @@ import type { StackProps } from '@mui/material/Stack';
 import type { MotionValue, MotionProps } from 'framer-motion';
 import type { UseClientRectReturn } from 'src/hooks/use-client-rect';
 
+import { tokens } from '@erp/design-tokens';
 import { useRef, useState, forwardRef } from 'react';
 import { m, useSpring, useScroll, useTransform, useMotionValueEvent } from 'framer-motion';
 
@@ -17,7 +18,6 @@ import { useClientRect } from 'src/hooks/use-client-rect';
 
 import { CONFIG } from 'src/config-global';
 import { varAlpha, stylesMode } from 'src/theme/styles';
-import PRIMARY_COLOR from 'src/theme/with-settings/primary-color.json';
 
 import { Iconify } from 'src/components/iconify';
 import { varFade, MotionViewport } from 'src/components/animate';
@@ -149,11 +149,11 @@ function ScrollContent({ containerRoot }: ScrollContentProps) {
     [
       `transparent`,
       `linear-gradient(180deg, ${theme.palette.primary.light}, ${theme.palette.primary.dark})`,
-      `linear-gradient(180deg, ${PRIMARY_COLOR.cyan.light}, ${PRIMARY_COLOR.cyan.dark})`,
-      `linear-gradient(180deg, ${PRIMARY_COLOR.purple.light}, ${PRIMARY_COLOR.purple.dark})`,
-      `linear-gradient(180deg, ${PRIMARY_COLOR.blue.light}, ${PRIMARY_COLOR.blue.dark})`,
-      `linear-gradient(180deg, ${PRIMARY_COLOR.orange.light}, ${PRIMARY_COLOR.orange.dark})`,
-      `linear-gradient(180deg, ${PRIMARY_COLOR.red.light}, ${PRIMARY_COLOR.red.dark})`,
+      `linear-gradient(180deg, ${tokens.color.presets.cyan.light}, ${tokens.color.presets.cyan.dark})`,
+      `linear-gradient(180deg, ${tokens.color.presets.purple.light}, ${tokens.color.presets.purple.dark})`,
+      `linear-gradient(180deg, ${tokens.color.presets.blue.light}, ${tokens.color.presets.blue.dark})`,
+      `linear-gradient(180deg, ${tokens.color.presets.orange.light}, ${tokens.color.presets.orange.dark})`,
+      `linear-gradient(180deg, ${tokens.color.presets.red.light}, ${tokens.color.presets.red.dark})`,
       `linear-gradient(180deg, ${theme.palette.background.neutral}, ${theme.palette.background.neutral})`,
     ]
   );

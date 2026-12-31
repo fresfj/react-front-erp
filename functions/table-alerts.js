@@ -134,6 +134,24 @@ async function sendTableAlertPush(enterpriseId, alert) {
         tag: String(alert.id),
       },
     },
+    android: {
+      priority: 'high',
+      notification: {
+        sound: 'default',
+        channelId: 'table-alerts',
+        defaultVibrateTimings: false,
+        vibrateTimingsMillis: VIBRATE_PATTERN,
+      },
+    },
+    apns: {
+      headers: { 'apns-priority': '10' },
+      payload: {
+        aps: {
+          sound: 'default',
+          alert: { title: copy.title, body: copy.body },
+        },
+      },
+    },
   });
 
   await pruneInvalidTokens(enterpriseId, owners, result.responses);

@@ -7,30 +7,17 @@ import {
   getDocs,
   updateDoc,
 } from 'firebase/firestore';
+import {
+  getEffectivePermissions,
+  type MemberPermissionKey,
+  DEFAULT_OPERATOR_PERMISSIONS,
+} from '@erp/core';
 
 import { enterpriseCollection } from './paths';
 import { omitUndefined } from './omit-undefined';
 
-// ----------------------------------------------------------------------
-
-export type MemberPermissionKey =
-  | 'pos' // Emitir Venda (PDV)
-  | 'tables' // Salão, Mesas e Garçom
-  | 'customers' // Clientes
-  | 'cash_close' // Fechar Caixa (Sem relatórios financeiros DRE)
-  | 'batches_read' // Consultar Estoque / Lotes
-  | 'products' // Gerenciar Produtos
-  | 'suppliers' // Gerenciar Fornecedores
-  | 'processing' // Ordens de Beneficiamento
-  | 'batches_write' // Entrada de Lotes
-  | 'dre'; // Relatórios Financeiros (DRE)
-
-export const DEFAULT_OPERATOR_PERMISSIONS: MemberPermissionKey[] = [
-  'pos',
-  'customers',
-  'cash_close',
-  'batches_read',
-];
+export type { MemberPermissionKey };
+export { getEffectivePermissions, DEFAULT_OPERATOR_PERMISSIONS };
 
 export const ALL_MEMBER_PERMISSIONS: {
   key: MemberPermissionKey;
@@ -115,19 +102,6 @@ function memberRef(enterpriseId: string, uid: string) {
 
 function nowIso(): string {
   return new Date().toISOString();
-}
-
-export function getEffectivePermissions(
-  role?: TenantRole | string | null,
-  customPermissions?: string[] | null
-): Set<MemberPermissionKey> {
-  if (role === 'admin' || role === 'gestor') {
-    return new Set(ALL_MEMBER_PERMISSIONS.map((p) => p.key));
-  }
-  if (Array.isArray(customPermissions) && customPermissions.length > 0) {
-    return new Set(customPermissions as MemberPermissionKey[]);
-  }
-  return new Set(DEFAULT_OPERATOR_PERMISSIONS);
 }
 
 function mapTeamMember(uid: string, data: Record<string, unknown>): TeamMember {

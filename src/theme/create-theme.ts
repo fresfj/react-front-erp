@@ -1,6 +1,8 @@
 import type { Theme } from '@mui/material/styles';
 import type { SettingsState } from 'src/components/settings';
 
+import { tokens } from '@erp/design-tokens';
+
 import { experimental_extendTheme as extendTheme } from '@mui/material/styles';
 
 import { setFont } from './styles/utils';
@@ -21,7 +23,7 @@ export function createTheme(
     shadows: shadows(settings.colorScheme),
     customShadows: customShadows(settings.colorScheme),
     direction: settings.direction,
-    shape: { borderRadius: 8 },
+    shape: { borderRadius: tokens.radius.md },
     components,
     typography: {
       ...typography,

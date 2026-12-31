@@ -1,6 +1,7 @@
 import type { ColorSystemOptions } from '@mui/material/styles';
 
-import COLORS from './colors.json';
+import { tokens } from '@erp/design-tokens';
+
 import { varAlpha, createPaletteChannel } from '../styles';
 
 // ----------------------------------------------------------------------
@@ -57,28 +58,28 @@ export type ColorType = 'primary' | 'secondary' | 'info' | 'success' | 'warning'
 // ----------------------------------------------------------------------
 
 // Grey
-export const grey = createPaletteChannel(COLORS.grey);
+export const grey = createPaletteChannel(tokens.color.grey as Record<string, string>);
 
 // Primary
-export const primary = createPaletteChannel(COLORS.primary);
+export const primary = createPaletteChannel(tokens.color.primary as Record<string, string>);
 
 // Secondary
-export const secondary = createPaletteChannel(COLORS.secondary);
+export const secondary = createPaletteChannel(tokens.color.secondary as Record<string, string>);
 
 // Info
-export const info = createPaletteChannel(COLORS.info);
+export const info = createPaletteChannel(tokens.color.info as Record<string, string>);
 
 // Success
-export const success = createPaletteChannel(COLORS.success);
+export const success = createPaletteChannel(tokens.color.success as Record<string, string>);
 
 // Warning
-export const warning = createPaletteChannel(COLORS.warning);
+export const warning = createPaletteChannel(tokens.color.warning as Record<string, string>);
 
 // Error
-export const error = createPaletteChannel(COLORS.error);
+export const error = createPaletteChannel(tokens.color.error as Record<string, string>);
 
 // Common
-export const common = createPaletteChannel(COLORS.common);
+export const common = createPaletteChannel(tokens.color.common as Record<string, string>);
 
 // Text
 export const text = {

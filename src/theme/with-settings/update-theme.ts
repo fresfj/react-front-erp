@@ -1,8 +1,8 @@
 import type { SettingsState } from 'src/components/settings';
 import type { Theme, Components } from '@mui/material/styles';
 
-import COLORS from '../core/colors.json';
-import PRIMARY_COLOR from './primary-color.json';
+import { tokens } from '@erp/design-tokens';
+
 import { components as coreComponents } from '../core/components';
 import { hexToRgbChannel, createPaletteChannel } from '../styles';
 import { grey as coreGreyPalette, primary as corePrimaryPalette } from '../core/palette';
@@ -101,17 +101,17 @@ export function updateComponentsWithSettings(settings: SettingsState) {
 // ----------------------------------------------------------------------
 
 const PRIMARY_COLORS = {
-  default: COLORS.primary,
-  cyan: PRIMARY_COLOR.cyan,
-  purple: PRIMARY_COLOR.purple,
-  blue: PRIMARY_COLOR.blue,
-  orange: PRIMARY_COLOR.orange,
-  red: PRIMARY_COLOR.red,
+  default: tokens.color.primary,
+  cyan: tokens.color.presets.cyan,
+  purple: tokens.color.presets.purple,
+  blue: tokens.color.presets.blue,
+  orange: tokens.color.presets.orange,
+  red: tokens.color.presets.red,
 };
 
 function getPalettePrimary(primaryColorName: SettingsState['primaryColor']) {
   /** [1] */
-  const selectedPrimaryColor = PRIMARY_COLORS[primaryColorName];
+  const selectedPrimaryColor = PRIMARY_COLORS[primaryColorName] as Record<string, string>;
   const updatedPrimaryPalette = createPaletteChannel(selectedPrimaryColor);
 
   return primaryColorName === 'default' ? corePrimaryPalette : updatedPrimaryPalette;

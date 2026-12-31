@@ -1,3 +1,5 @@
+import { tokens } from '@erp/design-tokens';
+
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Badge from '@mui/material/Badge';
@@ -8,10 +10,8 @@ import Drawer, { drawerClasses } from '@mui/material/Drawer';
 import { useTheme, useColorScheme } from '@mui/material/styles';
 
 import { useTranslate } from 'src/locales';
-import COLORS from 'src/theme/core/colors.json';
 import { paper, varAlpha } from 'src/theme/styles';
 import { defaultFont } from 'src/theme/core/typography';
-import PRIMARY_COLOR from 'src/theme/with-settings/primary-color.json';
 
 import { Iconify } from '../../iconify';
 import { BaseOption } from './base-option';
@@ -127,12 +127,12 @@ export function SettingsDrawer({
       canReset={settings.primaryColor !== defaultSettings.primaryColor}
       onReset={() => settings.onUpdateField('primaryColor', defaultSettings.primaryColor)}
       options={[
-        { name: 'default', value: COLORS.primary.main },
-        { name: 'cyan', value: PRIMARY_COLOR.cyan.main },
-        { name: 'purple', value: PRIMARY_COLOR.purple.main },
-        { name: 'blue', value: PRIMARY_COLOR.blue.main },
-        { name: 'orange', value: PRIMARY_COLOR.orange.main },
-        { name: 'red', value: PRIMARY_COLOR.red.main },
+        { name: 'default', value: tokens.color.primary.main },
+        { name: 'cyan', value: tokens.color.presets.cyan.main },
+        { name: 'purple', value: tokens.color.presets.purple.main },
+        { name: 'blue', value: tokens.color.presets.blue.main },
+        { name: 'orange', value: tokens.color.presets.orange.main },
+        { name: 'red', value: tokens.color.presets.red.main },
       ]}
     />
   );
