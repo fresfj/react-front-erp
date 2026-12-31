@@ -62,6 +62,14 @@ export default defineConfig({
         find: /^src(.+)/,
         replacement: path.join(process.cwd(), 'src/$1'),
       },
+      {
+        find: '@erp/core',
+        replacement: path.join(process.cwd(), 'packages/erp-core/src/index.ts'),
+      },
+      {
+        find: '@erp/design-tokens',
+        replacement: path.join(process.cwd(), 'packages/design-tokens/src/index.ts'),
+      },
     ],
   },
   server: { port: PORT, host: true, proxy: devGatewayProxy },

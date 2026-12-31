@@ -23,7 +23,11 @@
     "noFallthroughCasesInSwitch": true,
     "useUnknownInCatchVariables": false,
     "allowSyntheticDefaultImports": true,
-    "forceConsistentCasingInFileNames": true
+    "forceConsistentCasingInFileNames": true,
+    "paths": {
+      "@erp/core": ["packages/erp-core/src/index.ts"],
+      "@erp/design-tokens": ["packages/design-tokens/src/index.ts"]
+    }
   },
   "include": [
     "**/*.ts",
@@ -60,7 +64,9 @@
     "src/pages/payment",
     "src/pages/post",
     "src/pages/pricing",
-    "src/pages/product"
+    "src/pages/product",
+    "app",
+    "app/**"
   ],
   "references": [
     {

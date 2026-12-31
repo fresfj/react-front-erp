@@ -1,0 +1,53 @@
+# Gate de segurança CRM web + App Expo.
+# Falha em lint, typecheck, CVE high/critical e expo-doctor.
+# Rules unit tests: incluir quando a suíte @firebase/rules-unit-testing existir.
+
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  web:
+    name: CRM web lint typecheck audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+      - name: Install
+        run: yarn install --frozen-lockfile
+      - name: ESLint
+        run: yarn lint --max-warnings=0
+      - name: Typecheck
+        run: yarn tsc --noEmit
+      - name: Audit high/critical
+        run: yarn audit --level high
+
+  app:
+    name: Expo doctor lint typecheck
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: expo-doctor
+        run: npx expo-doctor
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Audit high/critical
+        run: npm audit --omit=dev --audit-level=high

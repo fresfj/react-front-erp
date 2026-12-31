@@ -1,0 +1,53 @@
+---
+alwaysApply: true
+---
+# UI PARITY RULE — CRM (fonte de verdade) → App
+
+## REGRA OBRIGATÓRIA
+Antes de criar ou alterar QUALQUER tela/componente no app (`app/`), o agente DEVE:
+1. Ler os tokens e componentes do CRM em `src/theme/`, `src/components/`, `src/layouts/` (ou equivalente).
+2. Reutilizar os MESMOS tokens: cores, tipografia, espaçamento, radius, sombras, estados (hover/pressed/disabled/focus).
+3. NÃO inventar paleta, fonte, radius ou espaçamento novo sem justificativa explícita.
+4. Se o componente não existir no App, portar do CRM mantendo nomes e props quando possível.
+5. Ao final da task, listar: "Tokens usados do CRM: X, Y, Z" e "Componentes portados: A, B".
+
+## PROIBIDO
+- Criar tema paralelo no App sem espelhar o CRM.
+- Usar biblioteca de UI nova (ex.: NativeBase, Tamagui) sem aprovação.
+- Hardcode de cor/fonte/espaço fora dos tokens.
+- Ignorar estados de acessibilidade (contraste, foco, tamanho mínimo de toque 44px).
+
+## CHECKLIST DE PARIDADE (obrigatório no fim da task)
+| Token/Componente | CRM (arquivo:linha) | App (arquivo:linha) | Status |
+|------------------|---------------------|---------------------|--------|
+| Cores primárias | `src/theme/core/palette.ts:64` (`tokens.color.primary`) | `packages/design-tokens/tokens.json:6` (`#00A76F`); `app/src/constants/theme.ts:18`; tab `app/src/app/(app)/_layout.tsx:166`; login CTA computed `rgb(0, 167, 111)` | OK |
+| Tipografia | `src/theme/core/typography.ts:25-29,33-40` (Public Sans / Barlow, escala) | Fontes `app/src/app/_layout.tsx:19-30,95-105`; kit `app/src/components/ui/text.tsx:35-59` | OK |
+| Espaçamento | `src/theme/core/components/dialog.tsx:17` (`theme.spacing(2)` → grade 8); `packages/design-tokens/tokens.json:123` (`unit`: 8) | Token `app/src/app/login.tsx:122` (`unit * 3`); fora da grade 8: `app/src/components/table-card.tsx:97` (`padding: 14`), `app/src/components/ui/text-field.tsx:60` (`paddingHorizontal: 14`) | PARCIAL |
+| Radius | `src/theme/create-theme.ts:26` (`tokens.radius.md` 8); card `src/theme/core/components/card.tsx:15` (`* 2` → 16) | Kit `app/src/components/ui/button.tsx:74`, `card.tsx:35`, `sheet.tsx:36-37` (8/16); formSheet `app/src/app/_layout.tsx:43` (`sheetCornerRadius: 16`); off-spec: `app/src/app/(app)/pos.tsx:503` (`borderRadius: 20`), `app/src/app/(app)/table/[tableId].tsx:316,397` (`12`), `app/src/components/alert-banner.tsx:106` (`12`) | PARCIAL |
+| Botões | `src/theme/core/components/button.tsx:75-89` | Kit `app/src/components/ui/button.tsx:24-99`; telas ex. `app/src/app/login.tsx:180-185` | OK |
+| Inputs | `src/theme/core/components/textfield.tsx:95` (`theme.shape.borderRadius`) | Kit `app/src/components/ui/text-field.tsx:47-60`; telas ex. `app/src/app/login.tsx:137-175` | OK |
+| Cards | `src/theme/core/components/card.tsx:12-15` | Kit `app/src/components/ui/card.tsx:16-44`; telas ex. `app/src/components/table-card.tsx:11,48-52` | OK |
+| Ícones / tabs | Nav CRM `src/layouts/config-nav-dashboard.tsx:18-32` (`SvgColor`); `src/components/iconify/iconify.tsx:13` | Kit `app/src/components/ui/Icon.tsx:13-21` + `icon-map.ts:1-17`; tabs `app/src/app/(app)/_layout.tsx:177-211` | OK (código). Expo web signed-in tabs **not visually verified** (unsigned redirect) |
+| Modais/Sheets | `src/theme/core/components/dialog.tsx:14-17` | formSheet `app/src/app/_layout.tsx:39-44,159-191`; kit `app/src/components/ui/sheet.tsx:18-38`; câmera PDV ainda `Modal` RN: `app/src/components/pos-scan-modal.tsx:126` | PARCIAL |
+| Toasts/Alertas | `src/theme/core/components/alert.tsx:82`; toast `src/components/snackbar/styles.tsx:11-17` | Kit `app/src/components/ui/alert.tsx:17-37`; `app/src/components/cash-banner.tsx:20`; overlay `app/src/components/alert-banner.tsx:40-70` | OK |
+| Tema dark/light | `src/theme/core/palette.ts:144-147` (`colorSchemes`) | `app/src/hooks/use-theme.ts:11-14`; `app/src/app/_layout.tsx:65-81`; loaders com `primary.main`: `app/src/app/(app)/_layout.tsx:148`, `app/src/app/login.tsx:109`; PDV sem `color`: `app/src/app/(app)/pos.tsx:142`, `:266` | PARCIAL |
+
+**Tokens usados do CRM (via pacote):** `color.primary|secondary|info|success|warning|error|grey|common|text|background|action`, `color.presets.*`, `spacing.unit`, `radius.md|lg|chip`, `touch.min`, `typography.fontFamily|fontSecondaryFamily|fontWeight*|scale.*`, `shadow.native.card`, `shadow.custom.*` (CRM).
+
+**Componentes portados:** `Button`, `TextField`, `Card`, `Alert`, `Chip`, `Sheet`, `Text`, `Icon` (`app/src/components/ui/`).
+
+## Fonte de tokens (obrigatório)
+- Pacote: `@erp/design-tokens` (`packages/design-tokens`).
+- Kit app: `app/src/components/ui/`.
+- Spec: `docs/superpowers/specs/2026-12-30-design-tokens-crm-expo-design.md` seção 9.
+
+## Playbook Expo Android/iOS
+1. Ler este arquivo.
+2. Ler tokens + recipes. Proibido cor "parecida".
+3. Usar o kit; se faltar controle com recipe, portar; se não houver recipe, não inventar.
+4. `npx @expo/agent-cli docs:search` antes de API nativa; install só via agent-cli.
+5. `app/` = React Native. Proibido MUI/`sx`.
+6. Toque 44. Espaço múltiplo de 8. Card/sheet radius 16. Input/botão radius 8.
+7. Light/dark dos tokens. Tab ativa `primary.main`.
+8. iOS: shadow* + KeyboardAvoidingView padding. Android: elevation + KeyboardAvoidingView height + android_ripple.
+9. Fim da task: tabela de paridade com arquivo:linha; tokens usados; componentes portados; zero hex Tailwind nas telas do garçom.

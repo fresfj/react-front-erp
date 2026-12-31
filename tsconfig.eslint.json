@@ -3,6 +3,8 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
+    "packages/design-tokens/src/**/*.ts",
+    "vite.config.ts",
     ".eslintrc.cjs"
   ],
   "exclude": ["node_modules", "docs"]

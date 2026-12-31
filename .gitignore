@@ -49,3 +49,14 @@ yarn.lock
 *serviceAccount*.json
 src/utils/*firebase-adminsdk*.json
 src/utils/checkout-shop-b5bb3-firebase-adminsdk-*.json
+
+# Expo / ERP Garçom app
+app/node_modules
+app/.expo
+app/dist
+app/.env
+app/.env.local
+app/google-services.json
+app/GoogleService-Info.plist
+**/google-services.json
+**/GoogleService-Info.plist

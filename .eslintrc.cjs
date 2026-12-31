@@ -106,4 +106,16 @@ module.exports = {
       },
     ],
   },
+  overrides: [
+    {
+      files: ['vite.config.ts'],
+      env: { node: true },
+      rules: {
+        'import/no-extraneous-dependencies': [
+          'error',
+          { devDependencies: true, packageDir: __dirname },
+        ],
+      },
+    },
+  ],
 };

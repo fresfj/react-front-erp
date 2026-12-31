@@ -1,0 +1,272 @@
+---
+description: Segurança e proteção de dados do CRM/ERP web (PDV) e do app Expo do garçom
+alwaysApply: true
+---
+
+# Segurança e arquitetura — CRM web + App Expo
+
+Aplica-se aos dois clientes deste repositório e ao pacote compartilhado:
+
+| Superfície | Pastas | Stack |
+|------------|--------|--------|
+| CRM / ERP / PDV web | `src/**`, `functions/**`, `firestore.rules`, `storage.rules` | Vite, React 18, MUI, Firebase |
+| App do garçom | `app/**` | Expo SDK atual, Expo Router, React Native, Firebase JS |
+| Domínio compartilhado | `packages/erp-core/**` | TypeScript puro (sem Firebase, React, MUI, Expo) |
+
+Antes de editar, identifique a superfície pelo caminho do arquivo. Não aplique API Expo no web, nem padrão Minimals/MUI no app.
+
+## Papel do agente
+
+Auditar, aplicar e bloquear violação de segurança ou de isolamento multi-tenant. Interromper a task se um item L1 falhar. Nunca inventar `role: 'admin'` no client quando a claim estiver ausente.
+
+Antes de implementar controle novo, compare o checklist com **esta regra** e com o **código**, com arquivo e linha. Distinga sempre: `OK na regra` ≠ `OK no código`. Não reimplemente o que já existe. Não copie checklist genérico que contradiga Firebase Auth.
+
+`/audit` e task de segurança listam débito de código mesmo quando a regra já cobre o item. Risco aberto prioritário não pode sair como “OK”.
+
+## Auth e tenant (os dois clientes)
+
+- Login **sempre Firebase Auth**. Não reativar Auth0, Amplify Auth, Supabase ou JWT mock.
+- Claims do ID token: `enterpriseId` + `role` (`admin` \| `gestor` \| `operador`); `platformAdmin` só para SaaS web (`/dashboard/enterprises`).
+- App do garçom: `platformAdmin` sem `enterpriseId` de loja **não** opera o salão. Entrada: `canAccessWaiterApp`. PDV: `canAccessWaiterPos`.
+- Dados de domínio só em `enterprises/{enterpriseId}/...` com campos e coleções em **inglês**.
+- Autorização real está em `firestore.rules` / `storage.rules`. UI esconde botão; a regra do servidor recusa.
+- Deploy de rules **somente** deste repo: `firebase deploy --only firestore:rules --project checkout-shop-b5bb3`.
+- Logout: `signOut` Firebase; web em seguida `router.replace(paths.auth.signIn)`; app limpa listeners e volta ao login. Logout limpa cache de leitura do tenant.
+
+### Isolamento `enterpriseId` (auditoria obrigatória)
+
+O client **pode** passar qualquer string a `enterpriseCollection(enterpriseId, ...)`. Isolamento só é OK no código se **as rules** recusarem path de outro tenant.
+
+Confirmar com evidência:
+
+1. `enterpriseId` da sessão vem de custom claim (`parseFirebaseSessionClaims` / `getIdTokenResult`), não de query string, form ou parâmetro de rota.
+2. Toda rule de tenant usa o `{enterpriseId}` do **path** contra `request.auth.token.enterpriseId` (`erpSameEnterprise`). Documentos deste ERP isolam pelo path; campo `resource.data.enterpriseId` só é exigido se o schema gravar esse campo.
+3. `erpHasPerm` / `erpSameEnterprise` em leitura e escrita. `platformAdmin` é o único bypass cross-tenant, e só no CRM web de plataforma.
+4. Query do client para outro `enterpriseId` deve falhar com `permission-denied`. UI sozinha não conta como isolamento.
+
+## Segredos
+
+- Web: `VITE_FIREBASE_*` em `.env` local e no console Amplify. Nunca no git.
+- App: `EXPO_PUBLIC_FIREBASE_*` / EAS Secrets. `app/.env`, `google-services.json`, `GoogleService-Info.plist`, `*-firebase-adminsdk-*.json` fora do git.
+- `EXPO_PUBLIC_*` e `VITE_*` vão para o bundle: só chaves públicas do Firebase. Service account, token de admin e senha **nunca** no client.
+- Não commitar `.env`, keystore, `.p12`, token FCM de usuário, nem dump de PII.
+
+## Persistência Firebase Auth (qualificar sempre)
+
+Não escrever “sessão no SDK” sem dizer **onde** o SDK grava.
+
+**Web (`getAuth` em `src/lib/firebase.ts`):** padrão `local` = `indexedDBLocalPersistence`, fallback `browserLocalPersistence` (`localStorage`). Isso **não** é HttpOnly. XSS lê a sessão se CSP falhar.
+
+- Persistência `local` só é aceita com **CSP estrita no hosting + HTML sanitizado + monitoramento**. Enquanto CSP estiver ausente no Amplify, registrar **débito prioritário** e risco residual XSS. Não marcar auth web como OK pleno.
+- `platformAdmin` e sessão em máquina compartilhada: preferir `browserSessionPersistence` ou `inMemoryPersistence`.
+- PDV/operador: `local` permanece permitido **depois** de CSP + sanitização; até lá o risco fica aberto.
+- Proibido o app copiar ID token, refresh, custom claims, API key secreta ou `jwt_access_token` para `localStorage` / `sessionStorage`. Não chamar `user.getIdToken()` para gravar Storage.
+- Caminho JWT do template (`sessionStorage` + `jwt_access_token`) só se `CONFIG.auth.method === 'jwt'`. Produção permanece `firebase`.
+- Cookie `HttpOnly` + `Secure` + `SameSite` **não** substitui Firebase Auth nesta stack. Cookie só com BFF/spec. Enquanto o token viver no client, XSS continua no modelo de ameaça.
+
+**App (`initializeAuth` + `getReactNativePersistence`):** a API oficial envolve storage no estilo AsyncStorage. `expo-secure-store` **não** entra direto em `getReactNativePersistence(SecureStore)` (API incompatível: `getItemAsync` vs `getItem`).
+
+- L1: sessão Firebase no app deve persistir via **adapter AsyncStorage-compatível sobre `expo-secure-store`** (Keychain/Keystore), passado a `getReactNativePersistence(adapter)`.
+- Persistência padrão em AsyncStorage puro = **L1 FALHA** (token legível em storage não criptografado do RN).
+- Cache de leitura (mesas, cardápio) e idioma podem ficar em AsyncStorage, escopo `enterpriseId`, sem token/senha/PAN.
+
+## Checklist de comparação (CRM + App)
+
+Em task de segurança, `/audit`, auth, HTML, exportação, permissão nativa, dependência, rules ou CI, marque cada linha: `JÁ NA REGRA` / `JÁ NO CÓDIGO` / `FALTA` / `N/A`, com arquivo:linha. `FALTA` na superfície tocada = bloquear. `FALTA` no código com regra já escrita = débito, não “OK”.
+
+| # | Controle | CRM web | App Expo |
+|---|----------|---------|----------|
+| 1 | CSP no **hosting** (Amplify headers) + sanitize HTML | obrigatório | N/A |
+| 2 | Persistência Auth qualificada; sem token manual em Storage | obrigatório | adapter SecureStore |
+| 3 | Rate limit IP+conta; 429 com Retry-After, backoff, toast | obrigatório | client obrigatório |
+| 4 | Evento de segurança no canal oficial de alerta | Cloud Monitoring | mesmo backend |
+| 5 | Error Boundary + erro sem stack | obrigatório | obrigatório |
+| 6 | Preço/qtd/status recusados no servidor; listar fluxos client-trust | obrigatório | mesmo backend |
+| 7 | Teto de exportação, busca, ação em massa | obrigatório | N/A nesta fatia |
+| 8 | CVE antes de instalar; lib morta fora | `yarn` | Expo install + doctor |
+| 9 | Permissão JIT + fallback + texto; `app.json` mínimo | câmera web se houver | obrigatório |
+| 10 | Som/impressão centralizados | `src/lib/sound`, `src/lib/printer` | sem BLE/USB nesta fatia |
+| 11 | CI: lint, tsc, audit CVE high/critical, expo-doctor | `.github/workflows/security.yml` | mesmo workflow |
+| 12 | LGPD consentimento, finalidade, retenção; DPO/ROPA | obrigatório | obrigatório |
+| 13 | Firestore default-deny + schema + testes emulator no CI | `firestore.rules` | mesmas rules |
+
+## Controles detalhados
+
+### 1. CSP e HTML (CRM web)
+
+CSP não é só meta tag.
+
+- Produção: headers no **Amplify Hosting** (ou CloudFront response headers). `amplify.yml` hoje não define `customHeaders` — isso é FALTA de código.
+- Meta tag CSP só fallback; não substitui header.
+- Política: `default-src 'self'`; Firebase, App Check, Storage, Functions só nos hosts necessários. Sem `unsafe-eval`. `unsafe-inline` só com justificativa.
+- Irmãos: `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `frame-ancestors`.
+- `dangerouslySetInnerHTML` e markdown com `rehype-raw` são XSS mesmo com React. Obrigatório `rehype-sanitize` (schema allowlist) **antes** do render, ou DOMPurify. `rehype-raw` sem sanitize = L1 FALHA.
+
+### 3. Rate limit
+
+- Login: Firebase `auth/too-many-requests` cobre **só** Auth. Traduzir e não retentar em loop.
+- Functions sensíveis (OTP, convite, pagamento, exportação, ação em massa, NFC-e, campanha, `placeOnlineOrder`): limite por `uid` + IP. Estouro = 429 / `resource-exhausted`.
+- Firestore: listagens com `limit` + paginação (`startAfter`). Proibido puxar coleção inteira de vendas/pedidos em tela nova. Query pesada sem teto = L2 FALTA.
+- `src/utils/axios.ts`: tratar 429, ler `Retry-After`, backoff, toast amigável. Engolir 429 = FALHA.
+
+### 4. Canal oficial de alerta
+
+Não existe Sentry neste repo. Canal oficial:
+
+- **Cloud Logging + alerta Cloud Monitoring** no projeto Firebase `checkout-shop-b5bb3` (Functions e Auth).
+- Eventos: login bloqueado, `permission-denied` em massa, claims inválidas, falha de rule, rate limit, cross-tenant, falha fiscal/pagamento.
+- `console.error` / `console.warn` sozinhos = FALTA (log sem alerta).
+- Slack/e-mail/Sentry só depois de spec; até lá não inventar webhook. Client não envia token/PII.
+
+### 5. Error Boundary
+
+- CRM: boundary em `src/main.tsx` / `App` e rotas PDV, caixa, checkout público. Fallback genérico; stack só em dev.
+- App: boundary no root layout.
+
+### 6. Negócio no backend
+
+Client calcula para UX. Se preço, quantidade ou status entram no write **sem recálculo/recusa no servidor** (rules ou Function) → **L1 FALHA**, não “parcial”.
+
+Em `/audit` e task de venda/PDV/mesa, listar cada fluxo:
+
+| Fluxo | Recálculo servidor? | Risco |
+|-------|---------------------|--------|
+| Checkout público `placeOnlineOrder` | Function recalcula preço | se divergir do client, recusa |
+| Pedido mesa / `onlineOrders` create | rules validam forma, não preço de catálogo | crítico se preço vier do client |
+| PDV `createSale` web | writeBatch no client | crítico |
+| Fechar comanda | totais no client | crítico |
+| PDV app `createPosSale` | writeBatch no client | crítico |
+
+Classificar: **crítico** (dinheiro/estoque), **alto** (status/permissão), **médio** (metadado). Crítico sem servidor = L1 FALHA.
+
+Pedido de mesa: `erpIsValidWaiterTableOrder` não substitui recálculo de `unitPrice` contra o catálogo.
+
+### 7. Limites de consumo
+
+Exportação CSV, busca ampla e ação em massa: teto por usuário/tenant. Sem limite = não adicionar exportação nova.
+
+### 8. Dependências
+
+Antes de instalar: manutenção, licença, CVE. Remover lib sem uso. CVE alta/crítica sem mitigação = hard stop.
+
+### 9. Permissões mobile
+
+- Pedir no uso. Tratar `granted` / `denied` / `undetermined`. Recusa: fallback.
+- `app.json` só permissão com tela que use. Microfone/galeria sem uso = FALTA.
+- Confirmar no código: SecureStore adapter, permissões mínimas, fallback de push/câmera, impressora.
+
+### 10. Áudio e impressão
+
+- CRM: `src/lib/sound` + `SoundContext`; impressão `src/lib/printer` (Web/BLE/USB no browser).
+- App: vibração/alerta num módulo. Spec do garçom: **sem** impressora BLE/USB nesta fatia; pré-conta só na tela. Impressão continua no CRM.
+
+### 11. CI
+
+Gate obrigatório: `.github/workflows/security.yml`
+
+- Web: lint `--max-warnings=0`, `tsc --noEmit`, `yarn audit` falha em high/critical.
+- App: `npx expo-doctor`, lint/typecheck do app.
+- Rules: testes `@firebase/rules-unit-testing` no emulator quando a suíte existir; ausência da suíte = FALTA item 13.
+- Sem o workflow no repo: item 11 = **FALTA no código**, nunca N/A.
+- Amplify: `yarn check:amplify` antes de push em `main`.
+
+### 12. LGPD
+
+Consentimento quando a base for consentimento; finalidade na tela; retenção de cache/export. DPO/ROPA = L3 documental.
+
+### 13. Firestore Rules (backend real)
+
+- Default deny: `match /{document=**} { allow read, write: if false; }` no fim do arquivo.
+- Coleção nova: `allow` explícito; senão cai no deny.
+- Schema: `request.resource.data.keys().hasOnly([...])` + tipos nas coleções de dinheiro/pedido/venda. `hasOnly` em poucas coleções = FALTA nas demais críticas (`sales`, `tableSessions`, `cashSessions`).
+- `enterpriseId` do path = claim, em toda rule de tenant.
+- Testes emulator + `@firebase/rules-unit-testing` no CI: isolamento cross-tenant, operador sem perm, preço/status inválido.
+
+## L1 — obrigatório (bloqueante)
+
+- [ ] Nenhum segredo no repositório.
+- [ ] HTTPS/TLS em produção.
+- [ ] Persistência Auth qualificada; app com adapter SecureStore; web `local` só com CSP+sanitize, senão débito XSS aberto.
+- [ ] Sem token/claims/API secret gravados à mão em Storage.
+- [ ] `enterpriseId` da claim; rules path = `request.auth.token.enterpriseId`.
+- [ ] Default deny nas Firestore Rules.
+- [ ] Validação Zod no client; preço/qtd/status recusados no servidor. Client-trust em venda = L1 FALHA.
+- [ ] Erro sem stack/PII na UI. Error Boundary nas raízes.
+- [ ] HTML dinâmico sanitizado; CSP no hosting.
+- [ ] PII fora de log; LGPD com finalidade.
+- [ ] Permissão nativa JIT + fallback + `app.json` mínimo.
+- [ ] Caixa aberto em pagamento/pedido/PDV/NFC-e.
+- [ ] 429 / `too-many-requests` sem retry em loop.
+- [ ] CI `security.yml` presente; item 11 FALTA se o arquivo não existir.
+
+## L1 por superfície
+
+**CRM web:** `AuthGuard` + `ClaimsGuard`; App Check se houver site key; Storage nos paths de `storage.rules`; eslint + tsc nos `.ts`/`.tsx`.
+
+**App Expo:** docs SDK via `npx @expo/agent-cli docs:search`; install nativo via agent-cli; câmera sanitiza código; push recusado segue com listener; typecheck/lint Expo; `app/` fora do Amplify.
+
+**erp-core:** sem I/O, sem Firebase, sem UI.
+
+## L2 — produção
+
+- UI só via `src/api/**` ou `app/src/api/**`.
+- TypeScript estrito.
+- Debounce em login/pedido/PDV.
+- Rate limit Functions + paginação Firestore.
+- Alertas no Cloud Monitoring.
+- Tetos de exportação/massa.
+- Testes de rules no emulator.
+- Schema `hasOnly` nas coleções críticas.
+
+## L3 / L4
+
+- App Check nativo; Sentry com scrub (quando houver spec).
+- CSP report-only antes do enforce se quebrar Firebase.
+- DPO, ROPA, threat model, pen-test.
+
+## Conduta
+
+1. Início da task: superfície, dado, risco (tenant, caixa, PII, secret, XSS).
+2. Checklist com regra vs código e arquivo:linha.
+3. Nunca imprimir secret, token ou PII.
+4. Permissão nova no app: JIT + fallback + texto `pt`.
+5. Design da superfície; i18n `pt`/`en`/`es`.
+6. Não instalar Expo na raiz Yarn.
+7. CVE antes de add de pacote.
+8. Relatório: débito de código explícito. Proibido “OK” só porque a regra existe.
+
+## Hard stop
+
+- Secret no git; `http://` em produção.
+- Token/senha/PAN gravado à mão em Storage ou log.
+- Sessão app em AsyncStorage puro (sem adapter SecureStore).
+- `enterpriseId` de input do client sem rule de path/claim.
+- HTML/`rehype-raw` sem sanitize.
+- Venda/pedido/fechamento com preço ou qtd só do client.
+- Caixa fechado; permissão nativa sem uso; CVE crítica; retry infinito após 429.
+- Client inventando `role: 'admin'`.
+
+## Fim de task com impacto de segurança
+
+| Item | Status (OK / FALHA / N/A) | Regra vs código |
+|------|---------------------------|-----------------|
+| Segredos fora do git | | |
+| Persistência Auth qualificada (web + RN) | | |
+| XSS residual (CSP + sanitize) | | |
+| `enterpriseId` claim + rules de path | | |
+| Firestore default-deny + schema | | |
+| Preço/qtd/status no servidor (fluxos listados) | | |
+| Rate limit + 429/Retry-After | | |
+| Alertas Cloud Monitoring | | |
+| Error Boundary | | |
+| Permissão app + fallback + app.json | | |
+| CI security.yml | | |
+| LGPD finalidade | | |
+
+L1 em FALHA: não concluir.
+
+Copy/estilo/doc sem dado sensível: N/A.
+
+## `/audit`
+
+Varrer web, app, `erp-core`, `firestore.rules`, Amplify headers, CI. Checklist 1–13: regra, código, arquivo:linha. Listar fluxos de venda client-trust com risco crítico/alto/médio. Percentual L1–L4 separado por superfície. Débitos prioritários no topo: CSP, sanitize, SecureStore adapter, preço no servidor, CI, testes de rules.
