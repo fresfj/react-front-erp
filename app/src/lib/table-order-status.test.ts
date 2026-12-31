@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   canDeliverTableOrder,
+  needsDeliverConfirm,
   tableOrderStatusKey,
   visibleTableOrderItems,
 } from './table-order-status';
@@ -17,11 +18,22 @@ describe('tableOrderStatusKey', () => {
 });
 
 describe('canDeliverTableOrder', () => {
-  it('allows only ready', () => {
+  it('allows kitchen and ready, refuses delivered', () => {
     expect(canDeliverTableOrder('ready')).toBe(true);
-    expect(canDeliverTableOrder('preparing')).toBe(false);
+    expect(canDeliverTableOrder('preparing')).toBe(true);
+    expect(canDeliverTableOrder('accepted')).toBe(true);
+    expect(canDeliverTableOrder('out_for_delivery')).toBe(true);
     expect(canDeliverTableOrder('delivered')).toBe(false);
-    expect(canDeliverTableOrder('out_for_delivery')).toBe(false);
+  });
+});
+
+describe('needsDeliverConfirm', () => {
+  it('asks confirm unless the order is ready', () => {
+    expect(needsDeliverConfirm('ready')).toBe(false);
+    expect(needsDeliverConfirm('preparing')).toBe(true);
+    expect(needsDeliverConfirm('accepted')).toBe(true);
+    expect(needsDeliverConfirm('out_for_delivery')).toBe(true);
+    expect(needsDeliverConfirm('delivered')).toBe(false);
   });
 });
 

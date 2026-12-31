@@ -10,6 +10,8 @@
  *            Sound and vibration are owned by useTableAlertLoop.
  *   – Push registration once per session (after auth resolves).
  *   – Foreground FCM listener: marks alertId as seen, shows AlertBanner.
+ *   – Kitchen ready: Firestore listener + FCM type kitchen_ready show
+ *            AlertBanner unless that table is already open. No 6 s loop.
  *   – Auth-race guard: consumes pending tableId (from cold-start notification
  *            tap) once !loading && user && !blocked.
  */
@@ -22,6 +24,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { DiningTable } from '@erp/core';
 import { formatStaffTableAlertCopy } from '@erp/core';
 
+import { subscribeReadyTableOrders } from '@/api/orders';
 import { subscribeTables } from '@/api/tables';
 import { useWaiterSession } from '@/auth/session';
 import type { BannerAlertPayload } from '@/components/alert-banner';
@@ -31,6 +34,11 @@ import { Icon } from '@/components/ui';
 import { useTableAlertLoop } from '@/hooks/use-table-alert-loop';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
+import {
+  collectNewKitchenReady,
+  kitchenReadyAlertId,
+  shouldShowKitchenReadyBanner,
+} from '@/lib/kitchen-ready-alert';
 import { takePendingTableId } from '@/lib/pending-nav';
 import { registerPushNotifications } from '@/lib/push';
 import {
@@ -59,6 +67,14 @@ export default function AppLayout() {
   const seenAlertIdsRef = useRef<Set<string>>(new Set());
   // Set to true after the first Firestore snapshot so login hydration is silent.
   const firstSnapshotDoneRef = useRef(false);
+  const seenReadyIdsRef = useRef<Set<string>>(new Set());
+  const firstReadySnapshotDoneRef = useRef(false);
+  const viewedTableId = viewedTableIdFromRoute(pathname, tableId);
+  const viewedTableIdRef = useRef(viewedTableId);
+
+  useEffect(() => {
+    viewedTableIdRef.current = viewedTableId;
+  }, [viewedTableId]);
 
   // ---- §10.2 Badge + §11/9 Firestore-driven alert detection ----
   useEffect(() => {
@@ -110,9 +126,50 @@ export default function AppLayout() {
   }, [enterpriseId]);
 
   const pendingAlerts = collectPendingAlertRefs(tables);
-  const viewedTableId = viewedTableIdFromRoute(pathname, tableId);
   const shouldRing = shouldRingTableAlerts(pendingAlerts, viewedTableId);
   useTableAlertLoop(shouldRing);
+
+  useEffect(() => {
+    if (!enterpriseId) return undefined;
+
+    firstReadySnapshotDoneRef.current = false;
+    seenReadyIdsRef.current = new Set();
+
+    const unsub = subscribeReadyTableOrders(enterpriseId, (rows) => {
+      if (!firstReadySnapshotDoneRef.current) {
+        firstReadySnapshotDoneRef.current = true;
+        rows.forEach((row) => {
+          seenReadyIdsRef.current.add(kitchenReadyAlertId(row.id));
+        });
+        return;
+      }
+
+      const fresh = collectNewKitchenReady(seenReadyIdsRef.current, rows);
+      fresh.forEach((row) => {
+        seenReadyIdsRef.current.add(kitchenReadyAlertId(row.id));
+      });
+
+      const announce = fresh.find((row) =>
+        shouldShowKitchenReadyBanner(row.tableId, viewedTableIdRef.current)
+      );
+      if (announce) {
+        const title = announce.tableNumber
+          ? t('tables.ready.bannerTitle', { number: announce.tableNumber })
+          : t('tables.ready.bannerTitleFallback');
+        const body = announce.code
+          ? t('tables.ready.bannerBody', { code: announce.code })
+          : t('tables.ready.bannerBodyFallback');
+        setBanner({ body, tableId: announce.tableId, title });
+      }
+
+      const currentIds = new Set(rows.map((row) => kitchenReadyAlertId(row.id)));
+      seenReadyIdsRef.current.forEach((id) => {
+        if (!currentIds.has(id)) seenReadyIdsRef.current.delete(id);
+      });
+    });
+
+    return unsub;
+  }, [enterpriseId, t]);
 
   // ---- Push registration (once per signed-in member) ----
   const uid = user?.uid;
@@ -130,9 +187,19 @@ export default function AppLayout() {
       const tableId = String(data?.tableId ?? '');
       if (!tableId) return;
 
-      // Mark as seen so Firestore listener does not show a duplicate banner
+      const type = String(data?.type ?? '');
       const alertId = String(data?.alertId ?? '');
-      if (alertId) seenAlertIdsRef.current.add(alertId);
+      const orderId = String(data?.orderId ?? '');
+
+      if (type === 'kitchen_ready') {
+        const readyId = alertId || (orderId ? kitchenReadyAlertId(orderId) : '');
+        if (readyId && seenReadyIdsRef.current.has(readyId)) return;
+        if (readyId) seenReadyIdsRef.current.add(readyId);
+        if (!shouldShowKitchenReadyBanner(tableId, viewedTableIdRef.current)) return;
+      } else if (alertId) {
+        // Mark as seen so Firestore listener does not show a duplicate banner
+        seenAlertIdsRef.current.add(alertId);
+      }
 
       const title = String(notification.request.content.title ?? data?.title ?? '');
       const body = String(notification.request.content.body ?? data?.body ?? '');

@@ -347,7 +347,14 @@ function evaluateTableFulfillmentTransition(order, nextStatus) {
   }
   if (next === 'delivered') {
     if (current === 'delivered') return { ok: true, action: 'idempotent' };
-    if (current === 'ready') return { ok: true, action: 'update' };
+    if (
+      current === 'accepted' ||
+      current === 'preparing' ||
+      current === 'ready' ||
+      current === 'out_for_delivery'
+    ) {
+      return { ok: true, action: 'update' };
+    }
     return { ok: false, code: 'failed-precondition' };
   }
   return { ok: true, action: 'update' };

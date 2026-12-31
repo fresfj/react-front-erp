@@ -177,6 +177,51 @@ export function subscribeTableOrders(
   };
 }
 
+export type KitchenReadyOrder = {
+  id: string;
+  tableId: string;
+  tableNumber: string;
+  code: string;
+};
+
+export function subscribeReadyTableOrders(
+  enterpriseId: string,
+  cb: (rows: KitchenReadyOrder[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  if (!enterpriseId) {
+    cb([]);
+    return () => undefined;
+  }
+
+  const col = enterpriseCollection(enterpriseId, 'onlineOrders');
+  const q = query(col, where('fulfillmentStatus', '==', 'ready'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          if (String(data.status ?? '') !== 'accepted') return null;
+          if (String(data.deliveryType ?? '') !== 'table') return null;
+          const tableId = String(data.tableId ?? '');
+          if (!tableId) return null;
+          return {
+            id: d.id,
+            tableId,
+            tableNumber: String(data.tableNumber ?? ''),
+            code: String(data.code ?? d.id),
+          };
+        })
+        .filter((row): row is KitchenReadyOrder => row != null);
+      cb(rows);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
 export async function deliverTableOrder(
   enterpriseId: string,
   orderId: string

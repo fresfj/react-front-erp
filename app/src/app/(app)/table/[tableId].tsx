@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -40,6 +41,7 @@ import { firstSearchParam } from '@/lib/route-params';
 import { TABLE_WRITE_ERROR_KEYS } from '@/lib/table-menu';
 import {
   canDeliverTableOrder,
+  needsDeliverConfirm,
   tableOrderStatusKey,
   visibleTableOrderItems,
 } from '@/lib/table-order-status';
@@ -424,7 +426,31 @@ export default function TableScreen() {
                                 disabled={delivering}
                                 loading={delivering}
                                 onPress={() => {
-                                  void handleDeliver(session.id, order.id);
+                                  const runDeliver = () => {
+                                    void handleDeliver(session.id, order.id);
+                                  };
+                                  if (!needsDeliverConfirm(order.fulfillmentStatus)) {
+                                    runDeliver();
+                                    return;
+                                  }
+                                  if (Platform.OS === 'web') {
+                                    const ok = window.confirm(
+                                      `${t('tables.order.deliverConfirmTitle')}\n${t('tables.order.deliverConfirm')}`
+                                    );
+                                    if (ok) runDeliver();
+                                    return;
+                                  }
+                                  Alert.alert(
+                                    t('tables.order.deliverConfirmTitle'),
+                                    t('tables.order.deliverConfirm'),
+                                    [
+                                      { text: t('tables.order.deliverCancel'), style: 'cancel' },
+                                      {
+                                        text: t('tables.order.deliver'),
+                                        onPress: runDeliver,
+                                      },
+                                    ]
+                                  );
                                 }}
                               />
                             </View>

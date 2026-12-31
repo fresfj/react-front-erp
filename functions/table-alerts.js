@@ -95,6 +95,22 @@ async function pruneInvalidTokens(enterpriseId, owners, responses) {
   );
 }
 
+function formatKitchenReadyCopy(order) {
+  const mesa = tableLabel(order && order.tableNumber);
+  const title = `${mesa}: pedido pronto`;
+  const code = String((order && order.code) || '').trim();
+  const body = code ? `Pedido #${code} pronto para entregar` : 'Pedido pronto para entregar';
+  return { title, body };
+}
+
+function shouldSendKitchenReadyPush(order, previousStatus, nextStatus) {
+  return (
+    String((order && order.deliveryType) || '') === 'table' &&
+    String(previousStatus || '') !== 'ready' &&
+    String(nextStatus || '') === 'ready'
+  );
+}
+
 async function sendTableAlertPush(enterpriseId, alert) {
   if (!enterpriseId || !alert || !alert.id) return { sent: 0 };
 
@@ -158,8 +174,75 @@ async function sendTableAlertPush(enterpriseId, alert) {
   return { sent: result.successCount };
 }
 
+async function sendKitchenReadyPush(enterpriseId, order) {
+  if (!enterpriseId || !order || !order.id) return { sent: 0 };
+
+  const waiterUid = order.waiterUid ? String(order.waiterUid) : '';
+  const { tokens, owners } = await collectEnterpriseStaffTokens(enterpriseId, waiterUid);
+  if (tokens.length === 0) return { sent: 0 };
+
+  const copy = formatKitchenReadyCopy(order);
+  const tableId = String(order.tableId || '');
+  const url = tableId
+    ? `/dashboard/pos/tables?tableId=${encodeURIComponent(tableId)}`
+    : '/dashboard/pos/tables';
+  const alertId = `ready:${String(order.id)}`;
+
+  const result = await getMessaging().sendEachForMulticast({
+    tokens,
+    notification: { title: copy.title, body: copy.body },
+    data: {
+      title: copy.title,
+      body: copy.body,
+      alertId,
+      orderId: String(order.id),
+      tableId,
+      tableNumber: String(order.tableNumber || ''),
+      code: String(order.code || ''),
+      type: 'kitchen_ready',
+      url,
+    },
+    webpush: {
+      fcmOptions: { link: url },
+      notification: {
+        title: copy.title,
+        body: copy.body,
+        icon: '/favicon/android-chrome-192x192.png',
+        badge: '/favicon/android-chrome-192x192.png',
+        vibrate: VIBRATE_PATTERN,
+        requireInteraction: true,
+        tag: alertId,
+      },
+    },
+    android: {
+      priority: 'high',
+      notification: {
+        sound: 'default',
+        channelId: 'table-alerts',
+        defaultVibrateTimings: false,
+        vibrateTimingsMillis: VIBRATE_PATTERN,
+      },
+    },
+    apns: {
+      headers: { 'apns-priority': '10' },
+      payload: {
+        aps: {
+          sound: 'default',
+          alert: { title: copy.title, body: copy.body },
+        },
+      },
+    },
+  });
+
+  await pruneInvalidTokens(enterpriseId, owners, result.responses);
+  return { sent: result.successCount };
+}
+
 module.exports = {
   formatAlertCopy,
+  formatKitchenReadyCopy,
   memberReceivesAlert,
+  sendKitchenReadyPush,
   sendTableAlertPush,
+  shouldSendKitchenReadyPush,
 };

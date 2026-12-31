@@ -9,7 +9,11 @@ const {
   dispatchEnterpriseWhatsappEvent,
 } = require('./whatsapp/whatsapp-service');
 const { recordOrderPlacedTelemetry } = require('./storefront-telemetry');
-const { sendTableAlertPush } = require('./table-alerts');
+const {
+  sendKitchenReadyPush,
+  sendTableAlertPush,
+  shouldSendKitchenReadyPush,
+} = require('./table-alerts');
 const {
   sanitizeAiDiscoveryFlags,
   computeEffectiveProductPrice,
@@ -2707,10 +2711,15 @@ exports.updateOnlineOrderStatus = onCall(async (request) => {
 
     const verdict = evaluateTableFulfillmentTransition(orderData, fulfillmentStatus);
     if (!verdict.ok) {
-      throw new HttpsError('failed-precondition', 'Table order can only be delivered from ready');
+      throw new HttpsError('failed-precondition', 'Table order cannot be delivered from this status');
     }
     if (verdict.action === 'idempotent') {
-      return { fulfillmentStatus: 'delivered', orderData, skipNotify: true };
+      return {
+        fulfillmentStatus: 'delivered',
+        orderData,
+        previousFulfillment: String(orderData.fulfillmentStatus || ''),
+        skipNotify: true,
+      };
     }
 
     const stageTimestamp = nowIso();
@@ -2730,7 +2739,12 @@ exports.updateOnlineOrderStatus = onCall(async (request) => {
       statusUpdate[stageField] = stageTimestamp;
     }
     tx.update(orderRef, statusUpdate);
-    return { fulfillmentStatus, orderData, skipNotify: false };
+    return {
+      fulfillmentStatus,
+      orderData,
+      previousFulfillment: String(orderData.fulfillmentStatus || ''),
+      skipNotify: false,
+    };
   });
 
   if (!txResult.skipNotify) {
@@ -2771,6 +2785,15 @@ exports.updateOnlineOrderStatus = onCall(async (request) => {
         });
       }
     }
+  }
+
+  if (
+    !txResult.skipNotify &&
+    shouldSendKitchenReadyPush(txResult.orderData, txResult.previousFulfillment, fulfillmentStatus)
+  ) {
+    sendKitchenReadyPush(enterpriseId, { id: orderId, ...txResult.orderData }).catch((error) => {
+      console.error('kitchen ready push failed', error);
+    });
   }
 
   return { fulfillmentStatus: txResult.fulfillmentStatus };

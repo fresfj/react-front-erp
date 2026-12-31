@@ -283,13 +283,33 @@ test('table ready to delivered is allowed', () => {
   );
 });
 
-test('table preparing to delivered is denied', () => {
+test('table preparing to delivered is allowed as waiter override', () => {
   assert.deepEqual(
     evaluateTableFulfillmentTransition(
       { deliveryType: 'table', fulfillmentStatus: 'preparing' },
       'delivered'
     ),
-    { ok: false, code: 'failed-precondition' }
+    { ok: true, action: 'update' }
+  );
+});
+
+test('table accepted to delivered is allowed as waiter override', () => {
+  assert.deepEqual(
+    evaluateTableFulfillmentTransition(
+      { deliveryType: 'table', fulfillmentStatus: 'accepted' },
+      'delivered'
+    ),
+    { ok: true, action: 'update' }
+  );
+});
+
+test('table out_for_delivery to delivered is allowed as waiter override', () => {
+  assert.deepEqual(
+    evaluateTableFulfillmentTransition(
+      { deliveryType: 'table', fulfillmentStatus: 'out_for_delivery' },
+      'delivered'
+    ),
+    { ok: true, action: 'update' }
   );
 });
 
