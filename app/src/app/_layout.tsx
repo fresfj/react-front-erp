@@ -159,6 +159,7 @@ export default function RootLayout() {
             <Stack screenOptions={{ animation: 'fade', headerShown: false }}>
               <Stack.Screen name="index" />
               <Stack.Screen name="login" />
+              <Stack.Screen name="forgot-password" />
               <Stack.Screen name="blocked" />
               <Stack.Screen name="(app)" />
               <Stack.Screen name="error" options={{ animation: 'fade' }} />

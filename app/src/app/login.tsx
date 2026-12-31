@@ -1,5 +1,4 @@
 import { router } from 'expo-router';
-import { sendPasswordResetEmail } from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -7,10 +6,9 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { auth } from '@/lib/firebase';
 import { Alert, Button, Card, Text, TextField } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { useWaiterSession } from '@/auth/session';
@@ -25,34 +23,25 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [resetting, setResetting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
 
-  // Redirect away if already authenticated.
   useEffect(() => {
     if (!loading && user) {
       router.replace(blocked ? '/blocked' : '/(app)');
     }
   }, [loading, user, blocked]);
 
-  const busy = submitting || resetting;
-
   const handleSubmit = async () => {
     if (!email.trim() || !password) {
       setError(t('login.error.required'));
-      setInfo(null);
       return;
     }
     setError(null);
-    setInfo(null);
     setSubmitting(true);
     try {
       await signIn(email.trim(), password);
-      // onAuthStateChanged will update session; useEffect above will redirect.
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
-      // Simplify Firebase error messages for the user.
       if (
         msg.includes('invalid-credential') ||
         msg.includes('wrong-password') ||
@@ -69,36 +58,17 @@ export default function LoginScreen() {
     }
   };
 
-  const handleForgot = async () => {
-    if (busy) return;
-    const trimmed = email.trim();
-    if (!trimmed) {
-      setError(t('login.resetNeedEmail'));
-      setInfo(null);
-      return;
-    }
-    setResetting(true);
-    try {
-      await sendPasswordResetEmail(auth, trimmed);
-      setError(null);
-      setInfo(t('login.resetSent'));
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('too-many-requests')) {
-        setError(t('login.error.tooManyRequests'));
-        setInfo(null);
-        return;
-      }
-      setError(null);
-      setInfo(t('login.resetSent'));
-    } finally {
-      setResetting(false);
-    }
+  const handleForgot = () => {
+    if (submitting) return;
+    router.push({
+      pathname: '/forgot-password',
+      params: { email: email.trim() },
+    });
   };
 
   if (loading) {
     return (
-      <View
+      <SafeAreaView
         style={{
           flex: 1,
           alignItems: 'center',
@@ -107,83 +77,84 @@ export default function LoginScreen() {
         }}
       >
         <ActivityIndicator size="large" color={color.primary.main} />
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: color.background.neutral,
-        paddingHorizontal: tokens.spacing.unit * 3,
-      }}
-    >
-      <Card style={{ width: '100%', gap: tokens.spacing.unit * 2 }}>
-        <Image
-          source={require('@/assets/images/logo-single.png')}
-          style={{ width: 76, height: 76, alignSelf: 'center' }}
-          resizeMode="contain"
-          accessibilityLabel="logo"
-        />
+    <SafeAreaView style={{ flex: 1, backgroundColor: color.background.neutral }}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{
+          flex: 1,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: color.background.neutral,
+          paddingHorizontal: tokens.spacing.unit * 3,
+        }}
+      >
+        <Card style={{ width: '100%', gap: tokens.spacing.unit * 2 }}>
+          <Image
+            source={require('@/assets/images/logo-single.png')}
+            style={{ width: 76, height: 76, alignSelf: 'center' }}
+            resizeMode="contain"
+            accessibilityLabel="logo"
+          />
 
-        <Text variant="h5" style={{ textAlign: 'center' }}>
-          {t('login.title')}
-        </Text>
-
-        <TextField
-          label={t('login.email')}
-          value={email}
-          onChangeText={setEmail}
-          placeholder={t('login.email')}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          autoCorrect={false}
-          disabled={busy}
-        />
-
-        <Pressable
-          onPress={handleForgot}
-          disabled={busy}
-          accessibilityRole="button"
-          style={{
-            alignSelf: 'flex-end',
-            minHeight: tokens.touch.min,
-            justifyContent: 'center',
-            opacity: busy ? tokens.color.action.disabledOpacity : 1,
-          }}
-        >
-          <Text variant="body2" style={{ color: color.text.secondary }}>
-            {t('login.forgotPassword')}
+          <Text variant="h5" style={{ textAlign: 'center' }}>
+            {t('login.title')}
           </Text>
-        </Pressable>
 
-        <TextField
-          label={t('login.password')}
-          value={password}
-          onChangeText={setPassword}
-          placeholder={t('login.password')}
-          secureTextEntry={!showPassword}
-          disabled={busy}
-          rightIcon={showPassword ? 'eye-off' : 'eye'}
-          onRightIconPress={() => setShowPassword((current) => !current)}
-          onSubmitEditing={handleSubmit}
-          returnKeyType="go"
-        />
+          <TextField
+            label={t('login.email')}
+            value={email}
+            onChangeText={setEmail}
+            placeholder={t('login.email')}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            autoCorrect={false}
+            disabled={submitting}
+          />
 
-        {error ? <Alert severity="error">{error}</Alert> : null}
-        {info ? <Alert severity="info">{info}</Alert> : null}
+          <TextField
+            label={t('login.password')}
+            value={password}
+            onChangeText={setPassword}
+            placeholder={t('login.password')}
+            secureTextEntry={!showPassword}
+            disabled={submitting}
+            rightIcon={showPassword ? 'eye-off' : 'eye'}
+            onRightIconPress={() => setShowPassword((current) => !current)}
+            onSubmitEditing={handleSubmit}
+            returnKeyType="go"
+          />
 
-        <Button
-          label={t('login.submit')}
-          onPress={handleSubmit}
-          loading={submitting}
-          disabled={busy}
-        />
-      </Card>
-    </KeyboardAvoidingView>
+          <Pressable
+            onPress={handleForgot}
+            disabled={submitting}
+            accessibilityRole="button"
+            style={{
+              alignSelf: 'flex-end',
+              minHeight: tokens.touch.min,
+              justifyContent: 'center',
+              opacity: submitting ? tokens.color.action.disabledOpacity : 1,
+            }}
+          >
+            <Text variant="body2" style={{ color: color.text.secondary }}>
+              {t('login.forgotPassword')}
+            </Text>
+          </Pressable>
+
+          {error ? <Alert severity="error">{error}</Alert> : null}
+
+          <Button
+            label={t('login.submit')}
+            onPress={handleSubmit}
+            loading={submitting}
+            disabled={submitting}
+          />
+        </Card>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
