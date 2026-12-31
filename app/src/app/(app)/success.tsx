@@ -4,6 +4,7 @@
  */
 
 import { ActivityIndicator, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { useWaiterSession } from '@/auth/session';
@@ -61,25 +62,27 @@ export default function SuccessScreen() {
   const isTableOrder = kind === 'table-order';
 
   return (
-    <StatusScreen
-      variant="success"
-      title={isTableOrder ? t('success.tableTitle') : t('success.posTitle')}
-      subtitle={isTableOrder ? t('success.tableSubtitle') : t('success.posSubtitle')}
-      primaryLabel={isTableOrder ? t('success.backTable') : t('success.backPos')}
-      onPrimary={() => {
-        if (isTableOrder && tableId) {
-          router.replace({
-            params: { tableId },
-            pathname: '/(app)/table/[tableId]',
-          });
-          return;
-        }
-        router.replace(isTableOrder ? '/(app)' : '/(app)/pos');
-      }}
-      secondaryLabel={t('success.backTables')}
-      onSecondary={() => {
-        router.replace('/(app)');
-      }}
-    />
+    <SafeAreaView edges={['bottom']} style={{ flex: 1 }}>
+      <StatusScreen
+        variant="success"
+        title={isTableOrder ? t('success.tableTitle') : t('success.posTitle')}
+        subtitle={isTableOrder ? t('success.tableSubtitle') : t('success.posSubtitle')}
+        primaryLabel={isTableOrder ? t('success.backTable') : t('success.backPos')}
+        onPrimary={() => {
+          if (isTableOrder && tableId) {
+            router.replace({
+              params: { tableId },
+              pathname: '/(app)/table/[tableId]',
+            });
+            return;
+          }
+          router.replace(isTableOrder ? '/(app)' : '/(app)/pos');
+        }}
+        secondaryLabel={t('success.backTables')}
+        onSecondary={() => {
+          router.replace('/(app)');
+        }}
+      />
+    </SafeAreaView>
   );
 }

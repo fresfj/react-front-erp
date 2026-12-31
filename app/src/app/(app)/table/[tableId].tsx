@@ -7,13 +7,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DiningTable, TableSession } from '@erp/core';
 
 import {
@@ -23,8 +23,10 @@ import {
 } from '@/api/tables';
 import { useWaiterSession } from '@/auth/session';
 import { CashBanner } from '@/components/cash-banner';
+import { ChromeOverlay, listPaddingTop } from '@/components/chrome-overlay';
 import { Alert as UiAlert, Button, Icon, Text } from '@/components/ui';
 import { useCashClosed } from '@/hooks/use-cash-closed';
+import { useHideOnScroll } from '@/hooks/use-hide-on-scroll';
 import { useNowTick } from '@/hooks/use-now-tick';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
@@ -45,6 +47,10 @@ export default function TableScreen() {
   const { t } = useI18n();
   const { color, tokens } = useTheme();
   const nowMs = useNowTick();
+  const insets = useSafeAreaInsets();
+  const [headerHeight, setHeaderHeight] = useState(tokens.spacing.unit * 8);
+  const { onScrollY, visible } = useHideOnScroll('top');
+  const tabPad = tokens.spacing.unit * 7 + insets.bottom;
 
   const [allTables, setAllTables] = useState<DiningTable[]>([]);
   const [allSessions, setAllSessions] = useState<TableSession[]>([]);
@@ -124,20 +130,20 @@ export default function TableScreen() {
 
   if (loading && !table) {
     return (
-      <SafeAreaView style={styles.container}>
+      <View style={[styles.container, { paddingTop: insets.top }]}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color={color.primary.main} />
           <Text variant="body2" style={styles.loadingText}>
             {t('tables.loading')}
           </Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   if (!table && !loading) {
     return (
-      <SafeAreaView style={styles.container}>
+      <View style={[styles.container, { paddingTop: insets.top }]}>
         <View style={styles.center}>
           <Text variant="body1" style={styles.errorText}>
             {t('tables.notFound')}
@@ -149,7 +155,7 @@ export default function TableScreen() {
             </Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
@@ -157,56 +163,73 @@ export default function TableScreen() {
   const waitLabel = formatAlertWaitLabel(table?.pendingAlert?.createdAt, nowMs, t);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backBtn}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          accessibilityRole="button"
-          accessibilityLabel={t('tables.back')}
-        >
-          <Icon color={color.primary.main} name="chevron-left" size={28} />
-        </TouchableOpacity>
-        <View style={styles.headerInfo}>
-          <Text variant="h5" style={styles.headerTitle}>
-            {t('tables.tableNumber', { number: table?.number ?? '' })}
-          </Text>
-          {table?.area ? (
-            <Text variant="caption" style={styles.headerArea}>
-              {table.area}
-            </Text>
-          ) : null}
-        </View>
-        {hasAlert && (
+    <View style={styles.container}>
+      <ChromeOverlay onHeight={setHeaderHeight} visible={visible}>
+        <View style={styles.header}>
           <TouchableOpacity
+            onPress={() => router.back()}
+            style={styles.backBtn}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityRole="button"
-            disabled={attending}
-            onPress={() => {
-              void handleAtendi();
-            }}
-            style={styles.atendiBtn}
+            accessibilityLabel={t('tables.back')}
           >
-            <Text variant="body2" style={styles.atendiBtnText}>
-              {t('tables.attend')}
-            </Text>
+            <Icon color={color.primary.main} name="chevron-left" size={28} />
           </TouchableOpacity>
+          <View style={styles.headerInfo}>
+            <Text variant="h5" style={styles.headerTitle}>
+              {t('tables.tableNumber', { number: table?.number ?? '' })}
+            </Text>
+            {table?.area ? (
+              <Text variant="caption" style={styles.headerArea}>
+                {table.area}
+              </Text>
+            ) : null}
+          </View>
+          {hasAlert && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={attending}
+              onPress={() => {
+                void handleAtendi();
+              }}
+              style={styles.atendiBtn}
+            >
+              <Text variant="body2" style={styles.atendiBtnText}>
+                {t('tables.attend')}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </ChromeOverlay>
+
+      <ScrollView
+        style={styles.scroll}
+        onScroll={(event) => {
+          onScrollY(event.nativeEvent.contentOffset.y);
+        }}
+        scrollEventThrottle={16}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingBottom: tabPad,
+            paddingTop:
+              listPaddingTop(visible, headerHeight, insets.top) +
+              (visible ? tokens.spacing.unit * 2 : 0),
+          },
+        ]}
+      >
+        {hasAlert && (
+          <UiAlert severity="error">
+            {waitLabel
+              ? `${t('tables.pendingAlert')} · ${waitLabel}`
+              : t('tables.pendingAlert')}
+          </UiAlert>
         )}
-      </View>
 
-      {hasAlert && (
-        <UiAlert severity="error">
-          {waitLabel
-            ? `${t('tables.pendingAlert')} · ${waitLabel}`
-            : t('tables.pendingAlert')}
-        </UiAlert>
-      )}
+        {attendError ? <UiAlert severity="error">{attendError}</UiAlert> : null}
 
-      {attendError ? <UiAlert severity="error">{attendError}</UiAlert> : null}
+        <CashBanner />
 
-      <CashBanner />
-
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         <Text variant="subtitle2" style={styles.sectionTitle}>
           {t('tables.sessionCount')}
           {tableSessions.length > 0 ? ` (${tableSessions.length})` : ''}
@@ -273,7 +296,7 @@ export default function TableScreen() {
           }}
         />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -347,9 +370,7 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
     },
     header: {
       alignItems: 'center',
-      backgroundColor: color.background.paper,
-      borderBottomColor: color.grey['300'],
-      borderBottomWidth: 1,
+      backgroundColor: 'transparent',
       flexDirection: 'row',
       paddingHorizontal: 16,
       paddingVertical: 12,

@@ -4,9 +4,8 @@
  * In-app foreground alert banner (Task 11, §10.5).
  *
  * Rendered as an absolute overlay from (app)/_layout.tsx when a table-alert
- * notification arrives while the app is in the foreground. Triggers
- * STAFF_ALERT_VIBRATE_PATTERN on mount only when sound is enabled, and
- * auto-dismisses after 8 seconds. The banner still shows when muted.
+ * notification arrives while the app is in the foreground. Auto-dismisses
+ * after 8 seconds. Sound and vibration belong to useTableAlertLoop.
  *
  * Tap the main area  → onPress(tableId)   – parent navigates + dismisses
  * Tap ✕              → onDismiss()        – parent dismisses
@@ -14,11 +13,10 @@
  */
 
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, Vibration, View } from 'react-native';
-import { STAFF_ALERT_VIBRATE_PATTERN } from '@erp/core';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/ui';
-import { getSoundEnabled, loadSoundPreference } from '@/hooks/use-sound';
 import { useTheme } from '@/hooks/use-theme';
 
 // ----------------------------------------------------------------------
@@ -39,29 +37,23 @@ type AlertBannerProps = {
 
 export function AlertBanner({ payload, onDismiss, onPress }: AlertBannerProps) {
   const { body, tableId, title } = payload;
-  const { color } = useTheme();
+  const { color, tokens } = useTheme();
+  const insets = useSafeAreaInsets();
 
-  // Vibrate once after preference load; banner always shows. Auto-dismiss 8s.
   useEffect(() => {
-    let cancelled = false;
-    loadSoundPreference()
-      .then(() => {
-        if (!cancelled && getSoundEnabled()) {
-          Vibration.vibrate([...STAFF_ALERT_VIBRATE_PATTERN]);
-        }
-      })
-      .catch(() => {});
     const timer = setTimeout(onDismiss, 8000);
     return () => {
-      cancelled = true;
       clearTimeout(timer);
     };
-    // vibrate + timer once on mount only; preference is read after load
+    // timer once on mount only
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
-    <View pointerEvents="box-none" style={styles.wrapper}>
+    <View
+      pointerEvents="box-none"
+      style={[styles.wrapper, { top: insets.top + tokens.spacing.unit }]}
+    >
       <Pressable
         style={[
           styles.container,
@@ -125,7 +117,6 @@ const styles = StyleSheet.create({
     left: 0,
     position: 'absolute',
     right: 0,
-    top: 56,
     zIndex: 1000,
   },
 });

@@ -4,7 +4,16 @@
  */
 
 import type { DiningTable } from '@erp/core';
-import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, TouchableOpacity, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { Card, Icon, Text } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
@@ -20,9 +29,57 @@ type Props = {
 };
 
 const CARD_MIN_HEIGHT = 168;
+const BELL_SWING_DEG = 12;
+const BELL_SWING_MS = 175;
 
 function formatMoney(value: number) {
   return `R$ ${value.toFixed(2).replace('.', ',')}`;
+}
+
+function TableAlertBell({ color }: { color: string }) {
+  const rotation = useSharedValue(0);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (mounted) setReduceMotion(enabled);
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      rotation.value = 0;
+      return undefined;
+    }
+    rotation.value = withRepeat(
+      withSequence(
+        withTiming(-BELL_SWING_DEG, { duration: BELL_SWING_MS, easing: Easing.inOut(Easing.quad) }),
+        withTiming(BELL_SWING_DEG, { duration: BELL_SWING_MS * 2, easing: Easing.inOut(Easing.quad) }),
+        withTiming(0, { duration: BELL_SWING_MS, easing: Easing.inOut(Easing.quad) })
+      ),
+      -1,
+      false
+    );
+    return undefined;
+  }, [reduceMotion, rotation]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.value}deg` }],
+  }));
+
+  return (
+    <Animated.View style={animatedStyle}>
+      <Icon color={color} name="alerts" size={20} />
+    </Animated.View>
+  );
 }
 
 // ----------------------------------------------------------------------
@@ -71,7 +128,7 @@ export function TableCard({ table, openSessionsCount, tableTotal, onPress }: Pro
           >
             <Icon color={iconColor} name="tables" size={24} />
           </View>
-          {hasAlert ? <Icon color={color.error.main} name="alerts" size={20} /> : null}
+          {hasAlert ? <TableAlertBell color={color.error.main} /> : null}
         </View>
 
         <Text numberOfLines={1} variant="h5" style={{ marginTop: tokens.spacing.unit }}>

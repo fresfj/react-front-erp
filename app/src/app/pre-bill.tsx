@@ -7,12 +7,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Switch,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { DiningTable, TableSession } from '@erp/core';
 import { computeTableSessionTotals } from '@erp/core';
@@ -433,7 +433,10 @@ function PreBillBody() {
               onSelect: setPaymentMethod,
               selected: paymentMethod,
             });
-            router.push('/payment-select');
+            router.push({
+              params: tableId ? { tableId } : undefined,
+              pathname: '/payment-select',
+            });
           }}
           style={styles.paymentRow}
         >

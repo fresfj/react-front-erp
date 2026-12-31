@@ -18,6 +18,7 @@ import { formatStaffTableAlertCopy } from '@erp/core';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { dismissTablePendingAlert, subscribeTables } from '@/api/tables';
 import { useWaiterSession } from '@/auth/session';
@@ -35,6 +36,7 @@ export default function AlertsScreen() {
   const { enterpriseId } = useWaiterSession();
   const { t } = useI18n();
   const { color, tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const nowMs = useNowTick();
 
@@ -106,6 +108,7 @@ export default function AlertsScreen() {
           flex: 1,
           justifyContent: 'center',
           padding: 24,
+          paddingTop: insets.top + 24,
         }}
       >
         <ActivityIndicator size="large" color={color.primary.main} />
@@ -122,6 +125,7 @@ export default function AlertsScreen() {
           flex: 1,
           justifyContent: 'center',
           padding: 24,
+          paddingTop: insets.top + 24,
         }}
       >
         <Icon color={color.text.disabled} name="alerts" size={48} />
@@ -135,7 +139,11 @@ export default function AlertsScreen() {
   return (
     <FlatList
       style={{ backgroundColor: color.background.neutral, flex: 1 }}
-      contentContainerStyle={{ padding: 16 }}
+      contentContainerStyle={{
+        padding: 16,
+        paddingBottom: tokens.spacing.unit * 7 + insets.bottom,
+        paddingTop: insets.top + 16,
+      }}
       data={alertTables}
       keyExtractor={(item) => item.id}
       renderItem={({ item }) => {

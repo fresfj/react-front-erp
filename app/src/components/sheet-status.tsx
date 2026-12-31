@@ -1,4 +1,5 @@
-import { ActivityIndicator, SafeAreaView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FormSheetHeader } from '@/components/form-sheet-header';
 import { Text } from '@/components/ui';

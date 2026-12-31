@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Card, Text } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
@@ -17,7 +18,7 @@ export default function BlockedScreen() {
   };
 
   return (
-    <View
+    <SafeAreaView
       style={{
         flex: 1,
         alignItems: 'center',
@@ -46,6 +47,6 @@ export default function BlockedScreen() {
           />
         )}
       </Card>
-    </View>
+    </SafeAreaView>
   );
 }

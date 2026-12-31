@@ -47,6 +47,7 @@ export function Alert({ severity, children }: AlertProps) {
 const styles = StyleSheet.create({
   container: {
     padding: 16,
+    marginBottom: 8,
   },
   text: {
     fontFamily: 'PublicSans_400Regular',

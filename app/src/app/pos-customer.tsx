@@ -6,10 +6,10 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import {
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   StyleSheet,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Redirect, useRouter } from 'expo-router';
 
 import { useWaiterSession } from '@/auth/session';

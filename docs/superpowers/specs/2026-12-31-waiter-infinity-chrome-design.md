@@ -1,7 +1,7 @@
 # Design: Chrome infinity no app do Garçom (PDV, Mesa, menu)
 
 **Date:** 2026-12-31
-**Status:** Draft — aguardando revisão do usuário
+**Status:** Approved
 **Repo paths:** `app/` (Expo)
 **Approach:** Overlay animado com `useHideOnScroll` (Approach 1)
 

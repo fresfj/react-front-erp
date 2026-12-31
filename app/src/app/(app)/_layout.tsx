@@ -4,9 +4,10 @@
  * Authenticated tab shell (Task 11 additions):
  *   – §10.2  badge count: subscribes to tables, counts pendingAlert.
  *   – §11/9  Firestore alert detection: on each live snapshot (after first),
- *            detect newly appeared pendingAlert.id; show AlertBanner + vibrate
+ *            detect newly appeared pendingAlert.id; show AlertBanner
  *            (Firestore-driven, works even without push permission). Deduplicates
  *            with FCM alerts by tracking seen alert IDs in a ref.
+ *            Sound and vibration are owned by useTableAlertLoop.
  *   – Push registration once per session (after auth resolves).
  *   – Foreground FCM listener: marks alertId as seen, shows AlertBanner.
  *   – Auth-race guard: consumes pending tableId (from cold-start notification
@@ -14,9 +15,10 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Redirect, Tabs, useRouter } from 'expo-router';
+import { Redirect, Tabs, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DiningTable } from '@erp/core';
 import { formatStaffTableAlertCopy } from '@erp/core';
 
@@ -24,11 +26,18 @@ import { subscribeTables } from '@/api/tables';
 import { useWaiterSession } from '@/auth/session';
 import type { BannerAlertPayload } from '@/components/alert-banner';
 import { AlertBanner } from '@/components/alert-banner';
+import { WaiterTabBar } from '@/components/waiter-tab-bar';
 import { Icon } from '@/components/ui';
+import { useTableAlertLoop } from '@/hooks/use-table-alert-loop';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
 import { takePendingTableId } from '@/lib/pending-nav';
 import { registerPushNotifications } from '@/lib/push';
+import {
+  collectPendingAlertRefs,
+  shouldRingTableAlerts,
+  viewedTableIdFromRoute,
+} from '@/lib/table-alert-loop';
 
 // ----------------------------------------------------------------------
 
@@ -36,10 +45,15 @@ export default function AppLayout() {
   const { blocked, canPos, enterpriseId, loading, user } = useWaiterSession();
   const { t } = useI18n();
   const { color, tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
+  const tabBarHeight = tokens.spacing.unit * 7 + insets.bottom;
 
   const [alertCount, setAlertCount] = useState(0);
   const [banner, setBanner] = useState<BannerAlertPayload | null>(null);
+  const pathname = usePathname();
+  const { tableId } = useGlobalSearchParams<{ tableId?: string | string[] }>();
+  const [tables, setTables] = useState<DiningTable[]>([]);
 
   // Tracks alert IDs seen by either Firestore or FCM to prevent double-banner.
   const seenAlertIdsRef = useRef<Set<string>>(new Set());
@@ -51,6 +65,7 @@ export default function AppLayout() {
     if (!enterpriseId) return;
 
     const unsub = subscribeTables(enterpriseId, (rows: DiningTable[]) => {
+      setTables(rows);
       // Update badge count
       setAlertCount(rows.filter((row) => row.active && Boolean(row.pendingAlert?.id)).length);
 
@@ -79,7 +94,6 @@ export default function AppLayout() {
           waiterName: pa.waiterName,
         });
 
-        // AlertBanner triggers Vibration on mount — no need to call it here
         setBanner({ body: copy.body, tableId: row.id, title: copy.title });
       });
 
@@ -94,6 +108,11 @@ export default function AppLayout() {
 
     return unsub;
   }, [enterpriseId]);
+
+  const pendingAlerts = collectPendingAlertRefs(tables);
+  const viewedTableId = viewedTableIdFromRoute(pathname, tableId);
+  const shouldRing = shouldRingTableAlerts(pendingAlerts, viewedTableId);
+  useTableAlertLoop(shouldRing);
 
   // ---- Push registration (once per signed-in member) ----
   const uid = user?.uid;
@@ -144,9 +163,12 @@ export default function AppLayout() {
   // ---- Guards ----
   if (loading) {
     return (
-      <View style={styles.center}>
+      <SafeAreaView
+        edges={['top', 'bottom']}
+        style={[styles.center, { backgroundColor: color.background.neutral }]}
+      >
         <ActivityIndicator size="large" color={color.primary.main} />
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -159,16 +181,22 @@ export default function AppLayout() {
   }
 
   return (
-    <View style={styles.root}>
-      <Tabs
-        screenOptions={{
-          headerShown: false,
-          tabBarActiveTintColor: tokens.color.primary.main,
-          tabBarInactiveTintColor: color.text.secondary,
-          tabBarStyle: { backgroundColor: color.background.paper, minHeight: 56 },
-          tabBarItemStyle: { minHeight: 44 },
-        }}
-      >
+    <View style={[styles.root, { backgroundColor: color.background.neutral }]}>
+        <Tabs
+          tabBar={(props) => <WaiterTabBar {...props} />}
+          screenOptions={{
+            headerShown: false,
+            tabBarActiveTintColor: tokens.color.primary.main,
+            tabBarInactiveTintColor: color.text.secondary,
+            tabBarStyle: {
+              backgroundColor: 'transparent',
+              height: tabBarHeight,
+              paddingBottom: insets.bottom,
+              paddingTop: tokens.spacing.unit,
+            },
+            tabBarItemStyle: { minHeight: tokens.touch.min },
+          }}
+        >
         <Tabs.Screen
           name="index"
           options={{
@@ -231,14 +259,14 @@ export default function AppLayout() {
         />
       </Tabs>
 
-      {banner ? (
-        <AlertBanner
-          payload={banner}
-          onDismiss={dismissBanner}
-          onPress={handleBannerPress}
-        />
-      ) : null}
-    </View>
+        {banner ? (
+          <AlertBanner
+            payload={banner}
+            onDismiss={dismissBanner}
+            onPress={handleBannerPress}
+          />
+        ) : null}
+      </View>
   );
 }
 

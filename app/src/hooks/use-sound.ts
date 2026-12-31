@@ -15,6 +15,7 @@ import {
 // ----------------------------------------------------------------------
 
 let soundEnabled = true;
+let soundReady = false;
 let preferenceDirty = false;
 let loadPromise: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -34,16 +35,29 @@ function getSnapshot() {
   return soundEnabled;
 }
 
+function getReadySnapshot() {
+  return soundReady;
+}
+
+function markSoundReady() {
+  if (soundReady) return;
+  soundReady = true;
+  emit();
+}
+
 export function loadSoundPreference(): Promise<void> {
   if (!loadPromise) {
     loadPromise = AsyncStorage.getItem(SOUND_STORAGE_KEY)
       .then((raw) => {
         if (!preferenceDirty) {
           soundEnabled = parseSoundEnabled(raw);
-          emit();
         }
       })
       .catch(() => {
+        // Keep the in-memory default (on) unless the waiter already toggled.
+      })
+      .finally(() => {
+        markSoundReady();
         emit();
       });
   }
@@ -54,8 +68,17 @@ export function getSoundEnabled() {
   return soundEnabled;
 }
 
-export function useSound(): { soundEnabled: boolean; setSoundEnabled: (next: boolean) => void } {
+export function getSoundReady() {
+  return soundReady;
+}
+
+export function useSound(): {
+  soundEnabled: boolean;
+  soundReady: boolean;
+  setSoundEnabled: (next: boolean) => void;
+} {
   const enabled = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const ready = useSyncExternalStore(subscribe, getReadySnapshot, getReadySnapshot);
 
   useEffect(() => {
     loadSoundPreference().catch(() => {});
@@ -68,5 +91,5 @@ export function useSound(): { soundEnabled: boolean; setSoundEnabled: (next: boo
     AsyncStorage.setItem(SOUND_STORAGE_KEY, serializeSoundEnabled(next)).catch(() => {});
   }, []);
 
-  return { soundEnabled: enabled, setSoundEnabled };
+  return { soundEnabled: enabled, soundReady: ready, setSoundEnabled };
 }

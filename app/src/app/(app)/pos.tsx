@@ -15,6 +15,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,6 +23,7 @@ import {
   View,
 } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { WaiterProduct } from '@/api/products';
 import { listActiveProducts } from '@/api/products';
@@ -30,8 +32,10 @@ import { createPosSale } from '@/api/sales';
 import { useTheme } from '@/hooks/use-theme';
 import { useWaiterSession } from '@/auth/session';
 import { CashBanner } from '@/components/cash-banner';
+import { ChromeOverlay, listPaddingTop } from '@/components/chrome-overlay';
 import { Button, Icon, Text, TextField } from '@/components/ui';
 import { useCashClosed } from '@/hooks/use-cash-closed';
+import { useHideOnScroll } from '@/hooks/use-hide-on-scroll';
 import { useI18n } from '@/i18n';
 import { findProductByBarcode } from '@/lib/barcode-lookup';
 import { getEffectiveProductPrice } from '@/lib/product-price';
@@ -82,6 +86,12 @@ export default function PosScreen() {
   const cashClosed = useCashClosed(enterpriseId);
   const [checkingOut, setCheckingOut] = useState(false);
   const checkoutLockRef = useRef(false);
+
+  const insets = useSafeAreaInsets();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [overlayHeight, setOverlayHeight] = useState(tokens.spacing.unit * 10);
+  const { forceVisible, onScrollY, visible } = useHideOnScroll('top', keyboardOpen);
+  const tabPad = tokens.spacing.unit * 7 + insets.bottom;
 
   const styles = useMemo(() => createStyles(color, tokens), [color, tokens]);
 
@@ -201,10 +211,24 @@ export default function PosScreen() {
 
   useEffect(() => () => unbindPaymentSelectSession(), []);
 
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!loadingProducts) return;
+    forceVisible();
+  }, [forceVisible, loadingProducts]);
+
   // ── Early returns (after all hooks) ───────────────────────────────────
   if (loading) {
     return (
-      <View style={styles.center}>
+      <View style={[styles.center, { paddingTop: insets.top }]}>
         <ActivityIndicator color={color.primary.main} size="large" />
       </View>
     );
@@ -289,38 +313,38 @@ export default function PosScreen() {
   // ── Render ────────────────────────────────────────────────────────────
   return (
     <View style={styles.container}>
-      <CashBanner />
-
-      {/* ── Search + scan ── */}
-      <View style={styles.searchRow}>
-        <View style={{ flex: 1 }}>
-          <TextField
-            value={query}
-            onChangeText={setQuery}
-            placeholder={t('pos.search')}
-            autoCapitalize="none"
-            returnKeyType="search"
-            clearButtonMode="while-editing"
-            accessibilityLabel={t('pos.search')}
-          />
+      <ChromeOverlay onHeight={setOverlayHeight} visible={visible}>
+        <CashBanner />
+        <View style={styles.searchRow}>
+          <View style={{ flex: 1 }}>
+            <TextField
+              value={query}
+              onChangeText={setQuery}
+              placeholder={t('pos.search')}
+              autoCapitalize="none"
+              returnKeyType="search"
+              clearButtonMode="while-editing"
+              accessibilityLabel={t('pos.search')}
+            />
+          </View>
+          <Pressable
+            accessibilityLabel={t('pos.scan')}
+            accessibilityRole="button"
+            onPress={() => router.push('/pos-scan')}
+            style={styles.scanBtn}
+          >
+            <Icon color={color.primary.contrastText} name="barcode" size={20} />
+            <Text variant="body2" style={styles.scanBtnText}>
+              {t('pos.scan')}
+            </Text>
+          </Pressable>
         </View>
-        <Pressable
-          accessibilityLabel={t('pos.scan')}
-          accessibilityRole="button"
-          onPress={() => router.push('/pos-scan')}
-          style={styles.scanBtn}
-        >
-          <Icon color={color.primary.contrastText} name="barcode" size={20} />
-          <Text variant="body2" style={styles.scanBtnText}>
-            {t('pos.scan')}
-          </Text>
-        </Pressable>
-      </View>
+      </ChromeOverlay>
 
       {/* ── Products list ── */}
       <View style={styles.productsArea}>
         {loadingProducts ? (
-          <View style={styles.center}>
+          <View style={[styles.center, { paddingTop: overlayHeight }]}>
             <ActivityIndicator color={color.primary.main} />
             <Text variant="body2" style={styles.hintText}>
               {t('pos.loading')}
@@ -331,6 +355,14 @@ export default function PosScreen() {
             data={filteredProducts}
             keyExtractor={(item) => item.id}
             keyboardShouldPersistTaps="handled"
+            onScroll={(event) => {
+              onScrollY(event.nativeEvent.contentOffset.y);
+            }}
+            scrollEventThrottle={16}
+            contentContainerStyle={{
+              paddingBottom: tabPad,
+              paddingTop: listPaddingTop(visible, overlayHeight, insets.top),
+            }}
             renderItem={({ item }) => {
               const { effectivePrice } = getEffectiveProductPrice(item);
               return (
@@ -364,7 +396,7 @@ export default function PosScreen() {
       </View>
 
       {/* ── Bottom: cart + payment + checkout ── */}
-      <View style={styles.bottomArea}>
+      <View style={[styles.bottomArea, { marginBottom: tabPad }]}>
         {/* Scrollable content: cart, customer, payment */}
         <ScrollView
           style={styles.bottomScroll}
@@ -669,9 +701,7 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
     },
     searchRow: {
       alignItems: 'center',
-      backgroundColor: color.background.paper,
-      borderBottomColor: color.grey['300'],
-      borderBottomWidth: 1,
+      backgroundColor: 'transparent',
       flexDirection: 'row',
       gap: 8,
       padding: 16,

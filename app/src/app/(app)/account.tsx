@@ -8,6 +8,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { fetchMemberDoc } from '@/api/member';
 import type { AccessibleWorkspace } from '@/api/workspaces';
@@ -43,6 +44,7 @@ export default function AccountScreen() {
   const { user, enterpriseId, role, signOut, loading } = useWaiterSession();
   const { t, locale } = useI18n();
   const { color, scheme, tokens } = useTheme();
+  const insets = useSafeAreaInsets();
   const { soundEnabled, setSoundEnabled } = useSound();
   const [workspaces, setWorkspaces] = useState<AccessibleWorkspace[]>([]);
   const [memberPhoto, setMemberPhoto] = useState<{ uid: string; url: string | null } | null>(null);
@@ -98,9 +100,9 @@ export default function AccountScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={{
           gap: unit * 2,
-          paddingBottom: unit * 2,
+          paddingBottom: unit * 7 + insets.bottom,
           paddingHorizontal: unit * 3,
-          paddingTop: unit * 3,
+          paddingTop: insets.top + unit * 3,
         }}
       >
         <View

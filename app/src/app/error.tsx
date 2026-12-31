@@ -4,6 +4,7 @@
  */
 
 import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useWaiterSession } from '@/auth/session';
 import { StatusScreen } from '@/components/status-screen';
@@ -17,18 +18,20 @@ export default function ErrorScreen() {
   const { t } = useI18n();
 
   return (
-    <StatusScreen
-      variant="error"
-      title={t('app.error.title')}
-      subtitle={t('app.error.message')}
-      primaryLabel={t('app.error.retry')}
-      onPrimary={() => {
-        router.replace('/');
-      }}
-      secondaryLabel={t('app.error.home')}
-      onSecondary={() => {
-        router.replace(user ? '/(app)' : '/login');
-      }}
-    />
+    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1 }}>
+      <StatusScreen
+        variant="error"
+        title={t('app.error.title')}
+        subtitle={t('app.error.message')}
+        primaryLabel={t('app.error.retry')}
+        onPrimary={() => {
+          router.replace('/');
+        }}
+        secondaryLabel={t('app.error.home')}
+        onSecondary={() => {
+          router.replace(user ? '/(app)' : '/login');
+        }}
+      />
+    </SafeAreaView>
   );
 }

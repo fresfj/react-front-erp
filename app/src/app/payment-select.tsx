@@ -3,7 +3,8 @@
  */
 
 import { useCallback, useSyncExternalStore } from 'react';
-import { SafeAreaView, ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
 import { FormSheetHeader } from '@/components/form-sheet-header';

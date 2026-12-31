@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, SectionList, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { DiningTable, TableSession } from '@erp/core';
 
 import { subscribeOpenTableSessions, subscribeTables } from '@/api/tables';
@@ -44,7 +45,10 @@ function toRows<T>(items: T[]): T[][] {
 export default function MesasScreen() {
   const { enterpriseId } = useWaiterSession();
   const { t } = useI18n();
-  const { color } = useTheme();
+  const { color, tokens } = useTheme();
+  const insets = useSafeAreaInsets();
+  const tabPad = tokens.spacing.unit * 7 + insets.bottom;
+  const topPad = insets.top;
   const styles = useMemo(() => createStyles(color), [color]);
   const router = useRouter();
 
@@ -139,7 +143,7 @@ export default function MesasScreen() {
   // ---- loading ----
   if (loading && tables.length === 0) {
     return (
-      <View style={styles.container}>
+      <View style={[styles.container, { paddingTop: topPad }]}>
         <CashBanner />
         <View style={styles.center}>
           <ActivityIndicator size="large" color={color.primary.main} />
@@ -154,7 +158,7 @@ export default function MesasScreen() {
   // ---- empty state ----
   if (!loading && tables.length === 0) {
     return (
-      <View style={styles.container}>
+      <View style={[styles.container, { paddingTop: topPad }]}>
         <CashBanner />
         <View style={styles.center}>
           <View style={styles.emptyIcon}>
@@ -173,7 +177,7 @@ export default function MesasScreen() {
 
   // ---- render grid ----
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: topPad }]}>
       <CashBanner />
       <SectionList<DiningTable[]>
         sections={sections}
@@ -205,7 +209,7 @@ export default function MesasScreen() {
               ))}
           </View>
         )}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: tabPad }]}
       />
     </View>
   );
