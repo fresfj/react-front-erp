@@ -1,20 +1,19 @@
 /**
  * formSheet: pre-bill and session close.
- * Close still calls closeTableSession. Cash-closed checks unchanged.
+ * Close calls closeTableSession immediately, matching the CRM drawer.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Pressable,
   SafeAreaView,
   ScrollView,
   StyleSheet,
   Switch,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { DiningTable, TableSession } from '@erp/core';
 import { computeTableSessionTotals } from '@erp/core';
 
@@ -31,7 +30,7 @@ import { listActiveProducts } from '@/api/products';
 import { useWaiterSession } from '@/auth/session';
 import { FormSheetHeader } from '@/components/form-sheet-header';
 import { SheetAuthGate } from '@/components/sheet-auth-gate';
-import { Button, Text } from '@/components/ui';
+import { Alert, Button, Icon, Text } from '@/components/ui';
 import { useCashClosed } from '@/hooks/use-cash-closed';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
@@ -41,6 +40,7 @@ import { useDismissFormSheet } from '@/hooks/use-dismiss-form-sheet';
 import { canClosePreBill, hasSheetParams, resolveLiveTableSession } from '@/lib/form-sheet-nav';
 import { loadReadCache } from '@/lib/read-cache';
 import { firstSearchParam } from '@/lib/route-params';
+import { mapWriteError } from '@/lib/write-error';
 import {
   productsForTableClose,
   productsLoadStateAfterFetch,
@@ -48,7 +48,8 @@ import {
   TABLE_WRITE_ERROR_KEYS,
   type ProductsLoadState,
 } from '@/lib/table-menu';
-import { mapWriteError } from '@/lib/write-error';
+import { DEFAULT_WAITER_INCLUDE_SERVICE_FEE } from '@/lib/table-session-amount';
+import { bindPaymentSelectSession, unbindPaymentSelectSession } from '@/state/payment-select-session';
 import { prepareTableDraftForSession } from '@/state/table-draft';
 
 // ----------------------------------------------------------------------
@@ -71,6 +72,7 @@ export default function PreBillScreen() {
 }
 
 function PreBillBody() {
+  const router = useRouter();
   const params = useLocalSearchParams<{
     sessionId?: string | string[];
     tableId?: string | string[];
@@ -91,9 +93,11 @@ function PreBillBody() {
   const [sessionOrders, setSessionOrders] = useState<SessionOrderSummary[]>([]);
   const [loadedSessionId, setLoadedSessionId] = useState('');
   const [errorSessionId, setErrorSessionId] = useState('');
-  const [includeServiceFee, setIncludeServiceFee] = useState(false);
+  const [includeServiceFee, setIncludeServiceFee] = useState(DEFAULT_WAITER_INCLUDE_SERVICE_FEE);
   const [paymentMethod, setPaymentMethod] = useState<AppPayOnDeliveryMethod>('cash');
   const [closingSession, setClosingSession] = useState(false);
+  const [closeError, setCloseError] = useState('');
+  const [sessionClosed, setSessionClosed] = useState(false);
 
   const unsubTables = useRef<(() => void) | null>(null);
   const unsubSessions = useRef<(() => void) | null>(null);
@@ -109,6 +113,8 @@ function PreBillBody() {
   useEffect(() => {
     if (sessionId) prepareTableDraftForSession(tableId, sessionId);
   }, [sessionId, tableId]);
+
+  useEffect(() => () => unbindPaymentSelectSession(), []);
 
   useEffect(() => {
     if (!enterpriseId) return undefined;
@@ -188,9 +194,9 @@ function PreBillBody() {
   });
 
   const handleCloseSession = useCallback(async () => {
-    if (!enterpriseId || !user || !preBillSession) return;
+    if (!enterpriseId || !user || !preBillSession || closingSession) return;
     if (!table) {
-      Alert.alert(t('tables.notFound'));
+      setCloseError(t('tables.notFound'));
       return;
     }
     if (
@@ -203,62 +209,45 @@ function PreBillBody() {
         productsError,
       })
     ) {
-      if (ordersError) Alert.alert(t('tables.error.ordersLoad'));
-      else if (productsError) Alert.alert(t('tables.error.productsLoad'));
+      if (ordersError) setCloseError(t('tables.error.ordersLoad'));
+      else if (productsError) setCloseError(t('tables.error.productsLoad'));
       return;
     }
     if (cashClosed) {
-      Alert.alert(t('tables.error.cashClosed'));
+      setCloseError(t('tables.error.cashClosed'));
       return;
     }
 
-    const sessionLabel = preBillSession.customerName ?? t('tables.close');
-    Alert.alert(
-      t('tables.confirmClose'),
-      `${t('tables.closingFor')} ${sessionLabel}?`,
-      [
-        { text: t('tables.cancel'), style: 'cancel' },
-        {
-          text: t('tables.confirm'),
-          style: 'destructive',
-          onPress: async () => {
-            if (
-              !canClosePreBill({
-                tableLoaded: Boolean(table),
-                sessionResolved: Boolean(preBillSession),
-                ordersLoaded,
-                ordersError,
-                productsLoaded,
-                productsError,
-              })
-            ) {
-              return;
-            }
-            setClosingSession(true);
-            try {
-              const remaining = tableSessions.filter((s) => s.id !== preBillSession.id);
-              await closeTableSession(enterpriseId, {
-                table,
-                session: preBillSession,
-                remainingOpenSessions: remaining,
-                sessionOrders,
-                products: productsForTableClose(products),
-                paymentMethod,
-                includeServiceFee,
-                closedByUid: user.uid,
-                closedByEmail: user.email ?? undefined,
-                closedByName: user.displayName ?? 'Garçom',
-              });
-              close();
-            } catch (err) {
-              Alert.alert(mapWriteError(err, t, TABLE_WRITE_ERROR_KEYS));
-            } finally {
-              setClosingSession(false);
-            }
-          },
-        },
-      ]
-    );
+    setCloseError('');
+    setClosingSession(true);
+    try {
+      const remaining = tableSessions.filter((s) => s.id !== preBillSession.id);
+      await closeTableSession(enterpriseId, {
+        table,
+        session: preBillSession,
+        remainingOpenSessions: remaining,
+        sessionOrders,
+        products: productsForTableClose(products),
+        paymentMethod,
+        includeServiceFee,
+        closedByUid: user.uid,
+        closedByEmail: user.email ?? undefined,
+        closedByName: user.displayName ?? 'Garçom',
+      });
+      setSessionClosed(true);
+      if (tableId) {
+        router.replace({
+          params: { tableId },
+          pathname: '/(app)/table/[tableId]',
+        });
+        return;
+      }
+      close();
+    } catch (err) {
+      setCloseError(mapWriteError(err, t, TABLE_WRITE_ERROR_KEYS));
+    } finally {
+      setClosingSession(false);
+    }
   }, [
     enterpriseId,
     table,
@@ -276,7 +265,12 @@ function PreBillBody() {
     includeServiceFee,
     t,
     close,
+    router,
+    tableId,
+    closingSession,
+    setCloseError,
     setClosingSession,
+    setSessionClosed,
   ]);
 
   const preBillOrderTotals =
@@ -322,7 +316,7 @@ function PreBillBody() {
     );
   }
 
-  if (sessionsReady && !preBillSession) {
+  if (sessionsReady && !preBillSession && !sessionClosed) {
     return (
       <SheetStatus
         title={t('tables.preBill')}
@@ -432,33 +426,34 @@ function PreBillBody() {
 
         <View style={styles.divider} />
 
-        <Text variant="subtitle2" style={styles.paymentLabel}>
-          {t('tables.payment')}
-        </Text>
-        <View style={styles.paymentChips}>
-          {(['cash', 'pix', 'credit_card', 'debit_card'] as AppPayOnDeliveryMethod[]).map(
-            (method) => (
-              <TouchableOpacity
-                key={method}
-                onPress={() => setPaymentMethod(method)}
-                style={[
-                  styles.paymentChip,
-                  paymentMethod === method && styles.paymentChipSelected,
-                ]}
-              >
-                <Text
-                  variant="body2"
-                  style={[
-                    styles.paymentChipText,
-                    paymentMethod === method && styles.paymentChipTextSelected,
-                  ]}
-                >
-                  {t(paymentLabelKey(method))}
-                </Text>
-              </TouchableOpacity>
-            )
-          )}
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            bindPaymentSelectSession({
+              onSelect: setPaymentMethod,
+              selected: paymentMethod,
+            });
+            router.push('/payment-select');
+          }}
+          style={styles.paymentRow}
+        >
+          <Icon color={color.text.secondary} name="payment" size={20} />
+          <View style={{ flex: 1 }}>
+            <Text variant="subtitle2" style={{ color: color.text.primary }}>
+              {t('tables.payment')}
+            </Text>
+            <Text variant="caption" style={{ color: color.text.secondary, marginTop: 2 }}>
+              {t(paymentLabelKey(paymentMethod))}
+            </Text>
+          </View>
+          <Icon color={color.text.secondary} name="chevron-right" size={20} />
+        </Pressable>
+
+        {closeError ? (
+          <View style={{ marginBottom: 12 }}>
+            <Alert severity="error">{closeError}</Alert>
+          </View>
+        ) : null}
 
         <View style={{ marginTop: 16 }}>
           <Button
@@ -517,44 +512,16 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       fontSize: 17,
       fontWeight: '700',
     },
-    paymentChip: {
+    paymentRow: {
       alignItems: 'center',
       backgroundColor: color.background.neutral,
-      borderColor: color.grey['300'],
-      borderRadius: 8,
-      borderWidth: 1,
-      justifyContent: 'center',
-      marginBottom: 6,
-      marginRight: 6,
-      minHeight: tokens.touch.min,
-      minWidth: tokens.touch.min,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-    },
-    paymentChipSelected: {
-      backgroundColor: color.primary.lighter,
-      borderColor: color.primary.main,
-    },
-    paymentChipText: {
-      color: color.text.secondary,
-      fontSize: 13,
-      fontWeight: '500',
-    },
-    paymentChipTextSelected: {
-      color: color.primary.dark,
-      fontWeight: '700',
-    },
-    paymentChips: {
+      borderRadius: tokens.radius.md,
       flexDirection: 'row',
-      flexWrap: 'wrap',
+      gap: tokens.spacing.unit,
       marginBottom: 4,
-    },
-    paymentLabel: {
-      color: color.text.secondary,
-      fontSize: 14,
-      fontWeight: '600',
-      marginBottom: 10,
-      marginTop: 4,
+      minHeight: tokens.touch.min,
+      paddingHorizontal: tokens.spacing.unit * 2,
+      paddingVertical: tokens.spacing.unit,
     },
     preBillCustomer: {
       color: color.text.secondary,

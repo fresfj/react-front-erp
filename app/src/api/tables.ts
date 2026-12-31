@@ -191,7 +191,7 @@ export type CloseSessionProduct = {
   id: string;
   costPrice?: number;
   isCombo?: boolean;
-  comboItems?: Array<{ productId: string; qty: number }>;
+  comboItems?: { productId: string; qty: number }[];
 };
 
 function resolveProductUnitCost(
@@ -331,7 +331,7 @@ export async function submitWaiterTableOrder(
     waiterName: string;
     customerName?: string;
     customerPhone?: string;
-    items: Array<{
+    items: {
       productId: string;
       productName: string;
       productSku: string;
@@ -341,7 +341,7 @@ export async function submitWaiterTableOrder(
       lineTotal: number;
       notes?: string;
       complements?: unknown[];
-    }>;
+    }[];
     notes?: string;
   }
 ): Promise<{ orderId: string; sessionId: string; code: string }> {

@@ -4,6 +4,7 @@ import { db } from '@/lib/firebase';
 
 export type MemberDoc = {
   displayName?: string;
+  photoURL?: string;
   active?: boolean;
   permissions?: string[] | null;
 };

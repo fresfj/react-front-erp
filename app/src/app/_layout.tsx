@@ -15,7 +15,7 @@ import { useEffect, useState } from 'react';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
-import { Platform, useColorScheme } from 'react-native';
+import { Platform } from 'react-native';
 import {
   Barlow_700Bold,
   Barlow_800ExtraBold,
@@ -33,6 +33,8 @@ import { tokens } from '@erp/design-tokens';
 import { SessionProvider } from '@/auth/session';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { SplashGate } from '@/components/splash-gate';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { loadThemePreference } from '@/hooks/use-theme-preference';
 import { I18nProvider } from '@/i18n';
 import { setPendingTableId } from '@/lib/pending-nav';
 
@@ -115,6 +117,10 @@ export default function RootLayout() {
     setNavReady(true);
   }, []);
 
+  useEffect(() => {
+    loadThemePreference().catch(() => {});
+  }, []);
+
   // Cold-start: app was completely killed and opened by tapping a notification.
   // Session context is not available here, so store the tableId; (app)/_layout.tsx
   // will navigate once auth resolves (!loading && user && !blocked).
@@ -186,6 +192,37 @@ export default function RootLayout() {
                 options={{
                   ...FORM_SHEET_OPTIONS,
                   sheetAllowedDetents: [1],
+                  sheetInitialDetentIndex: 0,
+                }}
+              />
+              <Stack.Screen
+                name="pos-scan"
+                options={{
+                  animation: 'default',
+                  presentation: 'fullScreenModal',
+                }}
+              />
+              <Stack.Screen
+                name="pos-customer"
+                options={{
+                  ...FORM_SHEET_OPTIONS,
+                  sheetAllowedDetents: [0.5, 1],
+                  sheetInitialDetentIndex: 0,
+                }}
+              />
+              <Stack.Screen
+                name="account-select"
+                options={{
+                  ...FORM_SHEET_OPTIONS,
+                  sheetAllowedDetents: [0.5, 1],
+                  sheetInitialDetentIndex: 0,
+                }}
+              />
+              <Stack.Screen
+                name="payment-select"
+                options={{
+                  ...FORM_SHEET_OPTIONS,
+                  sheetAllowedDetents: [0.5, 1],
                   sheetInitialDetentIndex: 0,
                 }}
               />

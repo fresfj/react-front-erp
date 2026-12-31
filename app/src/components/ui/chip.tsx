@@ -58,7 +58,7 @@ export function Chip({ label, color: colorProp }: ChipProps) {
 const styles = StyleSheet.create({
   container: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 4,
   },
   label: {

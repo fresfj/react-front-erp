@@ -17,7 +17,7 @@ import { enterpriseCollection } from './paths';
  */
 export type SessionOrderSummary = {
   id: string;
-  items: Array<{
+  items: {
     productId: string;
     productName: string;
     productSku: string;
@@ -26,7 +26,7 @@ export type SessionOrderSummary = {
     unitPrice: number;
     lineTotal: number;
     notes?: string;
-  }>;
+  }[];
   total: number;
 };
 

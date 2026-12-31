@@ -42,6 +42,7 @@ export type WaiterSession = {
   blocked: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  refreshSession: () => Promise<void>;
 };
 
 // ---------------------------------------------------------------------------
@@ -194,6 +195,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     await firebaseSignOut(auth);
   }, []);
 
+  const refreshSession = useCallback(async () => {
+    await resolveSession(auth.currentUser);
+  }, [resolveSession]);
+
   // -------------------------------------------------------------------------
   // canPos derived value
   // -------------------------------------------------------------------------
@@ -213,8 +218,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       blocked,
       signIn,
       signOut,
+      refreshSession,
     }),
-    [user, enterpriseId, role, permissions, canPos, loading, blocked, signIn, signOut]
+    [user, enterpriseId, role, permissions, canPos, loading, blocked, signIn, signOut, refreshSession]
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

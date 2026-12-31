@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import type { ComplementGroup } from '@/api/complements';
@@ -12,6 +13,7 @@ import type { WaiterProduct } from '@/api/products';
 import { listActiveProducts } from '@/api/products';
 import { useWaiterSession } from '@/auth/session';
 import { ComplementsSheet } from '@/components/complements-sheet';
+import { FormSheetHeader } from '@/components/form-sheet-header';
 import { SheetAuthGate } from '@/components/sheet-auth-gate';
 import { SheetStatus } from '@/components/sheet-status';
 import { useDismissFormSheet } from '@/hooks/use-dismiss-form-sheet';
@@ -160,15 +162,19 @@ function ComplementsBody() {
   }
 
   return (
-    <ComplementsSheet
-      product={product}
-      groups={groups}
-      onConfirm={(selections) => {
-        if (groupsState !== 'ready') return;
-        addProductToTableCart(tableId, product, selections);
-        close();
-      }}
-      onCancel={close}
-    />
+    <View style={{ flex: 1 }}>
+      <FormSheetHeader title={t('tables.complements')} tableId={tableId} onClose={close} />
+      <ComplementsSheet
+        product={product}
+        groups={groups}
+        hideHeader
+        onConfirm={(selections) => {
+          if (groupsState !== 'ready') return;
+          addProductToTableCart(tableId, product, selections);
+          close();
+        }}
+        onCancel={close}
+      />
+    </View>
   );
 }

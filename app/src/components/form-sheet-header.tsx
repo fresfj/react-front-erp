@@ -1,6 +1,6 @@
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 
-import { Text } from '@/components/ui';
+import { Icon, Text } from '@/components/ui';
 import { useDismissFormSheet } from '@/hooks/use-dismiss-form-sheet';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
@@ -43,9 +43,7 @@ export function FormSheetHeader({ title, tableId = '', onClose }: Props) {
         }}
         style={[styles.close, { minHeight: tokens.touch.min, minWidth: tokens.touch.min }]}
       >
-        <Text variant="body1" style={{ color: color.text.secondary }}>
-          {t('sheet.close')}
-        </Text>
+        <Icon color={color.text.secondary} name="close" size={24} />
       </TouchableOpacity>
       <Text
         variant="subtitle1"
@@ -61,7 +59,7 @@ export function FormSheetHeader({ title, tableId = '', onClose }: Props) {
 
 const styles = StyleSheet.create({
   close: {
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'center',
   },
   row: {

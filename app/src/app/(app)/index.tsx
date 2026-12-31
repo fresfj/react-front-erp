@@ -16,9 +16,10 @@ import { useTheme } from '@/hooks/use-theme';
 import { useWaiterSession } from '@/auth/session';
 import { CashBanner } from '@/components/cash-banner';
 import { TableCard } from '@/components/table-card';
-import { Text } from '@/components/ui';
+import { Icon, Text } from '@/components/ui';
 import { useI18n } from '@/i18n';
 import { loadReadCache } from '@/lib/read-cache';
+import { sumTableOpenCharge } from '@/lib/table-session-amount';
 
 // ----------------------------------------------------------------------
 
@@ -101,6 +102,20 @@ export default function MesasScreen() {
     return map;
   }, [sessions]);
 
+  const tableTotalByTable = useMemo(() => {
+    const sessionsByTable = new Map<string, TableSession[]>();
+    for (const session of sessions) {
+      const list = sessionsByTable.get(session.tableId) ?? [];
+      list.push(session);
+      sessionsByTable.set(session.tableId, list);
+    }
+    const map = new Map<string, number>();
+    for (const [tableId, tableSessions] of sessionsByTable) {
+      map.set(tableId, sumTableOpenCharge(tableSessions));
+    }
+    return map;
+  }, [sessions]);
+
   // ---- group by area ----
   const sections = useMemo<AreaSection[]>(() => {
     const areaMap = new Map<string, DiningTable[]>();
@@ -142,9 +157,9 @@ export default function MesasScreen() {
       <View style={styles.container}>
         <CashBanner />
         <View style={styles.center}>
-          <Text variant="h4" style={styles.emptyIcon}>
-            🍽️
-          </Text>
+          <View style={styles.emptyIcon}>
+            <Icon color={color.text.disabled} name="tables" size={48} />
+          </View>
           <Text variant="h5" style={styles.emptyTitle}>
             {t('tabs.tables')}
           </Text>
@@ -166,7 +181,7 @@ export default function MesasScreen() {
         stickySectionHeadersEnabled={false}
         renderSectionHeader={({ section }) => (
           <View style={styles.sectionHeader}>
-            <Text variant="caption" style={styles.sectionHeaderText}>
+            <Text variant="subtitle1" style={styles.sectionHeaderText}>
               {section.area}
             </Text>
           </View>
@@ -178,6 +193,7 @@ export default function MesasScreen() {
                 <TableCard
                   table={table}
                   openSessionsCount={sessionCountByTable.get(table.id) ?? 0}
+                  tableTotal={tableTotalByTable.get(table.id) ?? 0}
                   onPress={() => handlePressTable(table)}
                 />
               </View>
@@ -215,7 +231,6 @@ function createStyles(color: ThemeColor) {
       flex: 1,
     },
     emptyIcon: {
-      fontSize: 48,
       marginBottom: 8,
     },
     emptyNote: {
@@ -231,7 +246,7 @@ function createStyles(color: ThemeColor) {
     },
     list: {
       paddingBottom: 24,
-      paddingHorizontal: 10,
+      paddingHorizontal: 8,
       paddingTop: 8,
     },
     loadingText: {
@@ -240,18 +255,16 @@ function createStyles(color: ThemeColor) {
       marginTop: 12,
     },
     row: {
+      alignItems: 'stretch',
       flexDirection: 'row',
     },
     sectionHeader: {
-      marginBottom: 4,
+      marginBottom: 8,
       marginTop: 16,
-      paddingHorizontal: 6,
+      paddingHorizontal: 16,
     },
     sectionHeaderText: {
-      color: color.text.secondary,
-      fontSize: 13,
-      fontWeight: '700',
-      textTransform: 'uppercase',
+      color: color.text.primary,
     },
   });
 }

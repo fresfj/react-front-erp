@@ -11,6 +11,7 @@ import type { WaiterProduct } from '@/api/products';
 import { Button, Text } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
+import { hexAlpha } from '@/lib/color-alpha';
 import type { DraftComplement } from '@/state/table-draft';
 
 // ----------------------------------------------------------------------
@@ -33,11 +34,12 @@ type Props = {
   groups: ComplementGroup[];
   onConfirm: (selections: ComplementSelection[]) => void;
   onCancel: () => void;
+  hideHeader?: boolean;
 };
 
 // ----------------------------------------------------------------------
 
-export function ComplementsSheet({ product, groups, onConfirm, onCancel }: Props) {
+export function ComplementsSheet({ product, groups, onConfirm, onCancel, hideHeader }: Props) {
   const { t } = useI18n();
   const { color, tokens } = useTheme();
   const styles = useMemo(() => createStyles(color, tokens), [color, tokens]);
@@ -150,18 +152,19 @@ export function ComplementsSheet({ product, groups, onConfirm, onCancel }: Props
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onCancel} style={styles.cancelBtn}>
-          <Text variant="body1" style={styles.cancelBtnText}>
-            {t('tables.cancel')}
+      {hideHeader ? null : (
+        <View style={styles.header}>
+          <TouchableOpacity onPress={onCancel} style={styles.cancelBtn}>
+            <Text variant="body1" style={styles.cancelBtnText}>
+              {t('tables.cancel')}
+            </Text>
+          </TouchableOpacity>
+          <Text variant="subtitle1" style={styles.headerTitle}>
+            {t('tables.complements')}
           </Text>
-        </TouchableOpacity>
-        <Text variant="subtitle1" style={styles.headerTitle}>
-          {t('tables.complements')}
-        </Text>
-        <View style={styles.headerSpacer} />
-      </View>
+          <View style={styles.headerSpacer} />
+        </View>
+      )}
 
       <Text variant="body2" style={styles.productName}>
         {product.name}
@@ -309,7 +312,7 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
     },
     group: {
       backgroundColor: color.background.paper,
-      borderRadius: 12,
+      borderRadius: 16,
       marginBottom: 16,
       overflow: 'hidden',
     },
@@ -403,7 +406,7 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       alignItems: 'flex-end',
     },
     optionSelected: {
-      backgroundColor: color.primary.lighter,
+      backgroundColor: hexAlpha(color.primary.main, tokens.color.action.selectedOpacity),
     },
     productName: {
       color: color.text.secondary,

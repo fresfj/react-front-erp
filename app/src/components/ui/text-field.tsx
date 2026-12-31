@@ -12,7 +12,7 @@ import type { IconName } from './icon-map';
 export type TextFieldProps = Omit<TextInputProps, 'value' | 'onChangeText' | 'editable'> & {
   value: string;
   onChangeText: (text: string) => void;
-  label: string;
+  label?: string;
   error?: string;
   helperText?: string;
   disabled?: boolean;
@@ -45,9 +45,11 @@ export function TextField({
 
   return (
     <View style={styles.container}>
-      <Text variant="caption" style={{ color: color.text.secondary, marginBottom: 8 }}>
-        {label}
-      </Text>
+      {label ? (
+        <Text variant="caption" style={{ color: color.text.secondary, marginBottom: 8 }}>
+          {label}
+        </Text>
+      ) : null}
       <View
         style={[
           styles.row,
@@ -57,7 +59,7 @@ export function TextField({
             borderWidth: 1,
             borderColor,
             opacity: disabled ? tokens.color.action.disabledOpacity : 1,
-            paddingHorizontal: 14,
+            paddingHorizontal: 16,
           },
         ]}
       >

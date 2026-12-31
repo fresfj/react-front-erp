@@ -23,13 +23,16 @@ import {
 } from '@/api/tables';
 import { useWaiterSession } from '@/auth/session';
 import { CashBanner } from '@/components/cash-banner';
-import { Alert as UiAlert, Button, Text } from '@/components/ui';
+import { Alert as UiAlert, Button, Icon, Text } from '@/components/ui';
 import { useCashClosed } from '@/hooks/use-cash-closed';
+import { useNowTick } from '@/hooks/use-now-tick';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
+import { formatAlertWaitLabel } from '@/lib/alert-wait-label';
 import { firstSearchParam } from '@/lib/route-params';
 import { TABLE_WRITE_ERROR_KEYS } from '@/lib/table-menu';
 import { mapWriteError } from '@/lib/write-error';
+import { openSessionChargeAmount } from '@/lib/table-session-amount';
 import { prepareTableDraftForSession } from '@/state/table-draft';
 
 // ----------------------------------------------------------------------
@@ -41,10 +44,13 @@ export default function TableScreen() {
   const { enterpriseId } = useWaiterSession();
   const { t } = useI18n();
   const { color, tokens } = useTheme();
+  const nowMs = useNowTick();
 
   const [allTables, setAllTables] = useState<DiningTable[]>([]);
   const [allSessions, setAllSessions] = useState<TableSession[]>([]);
   const [loading, setLoading] = useState(true);
+  const [attending, setAttending] = useState(false);
+  const [attendError, setAttendError] = useState('');
   const cashClosed = useCashClosed(enterpriseId);
 
   const unsubTables = useRef<(() => void) | null>(null);
@@ -104,21 +110,17 @@ export default function TableScreen() {
   );
 
   const handleAtendi = useCallback(async () => {
-    if (!enterpriseId || !safeTableId || !table?.pendingAlert?.id) return;
-    Alert.alert(t('tables.attend'), t('tables.attendConfirm'), [
-      { text: t('tables.cancel'), style: 'cancel' },
-      {
-        text: t('tables.confirm'),
-        onPress: async () => {
-          try {
-            await dismissTablePendingAlert(enterpriseId, safeTableId);
-          } catch (err) {
-            Alert.alert(mapWriteError(err, t, TABLE_WRITE_ERROR_KEYS));
-          }
-        },
-      },
-    ]);
-  }, [enterpriseId, safeTableId, table, t]);
+    if (!enterpriseId || !safeTableId || !table?.pendingAlert?.id || attending) return;
+    setAttending(true);
+    setAttendError('');
+    try {
+      await dismissTablePendingAlert(enterpriseId, safeTableId);
+    } catch (err) {
+      setAttendError(mapWriteError(err, t, TABLE_WRITE_ERROR_KEYS));
+    } finally {
+      setAttending(false);
+    }
+  }, [attending, enterpriseId, safeTableId, table, t]);
 
   if (loading && !table) {
     return (
@@ -141,8 +143,9 @@ export default function TableScreen() {
             {t('tables.notFound')}
           </Text>
           <TouchableOpacity onPress={() => router.back()} style={styles.backBtnFallback}>
+            <Icon color={color.primary.main} name="chevron-left" size={24} />
             <Text variant="body1" style={styles.backBtnText}>
-              ← {t('tables.back')}
+              {t('tables.back')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -151,6 +154,7 @@ export default function TableScreen() {
   }
 
   const hasAlert = Boolean(table?.pendingAlert?.id);
+  const waitLabel = formatAlertWaitLabel(table?.pendingAlert?.createdAt, nowMs, t);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -159,10 +163,10 @@ export default function TableScreen() {
           onPress={() => router.back()}
           style={styles.backBtn}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={t('tables.back')}
         >
-          <Text variant="h4" style={styles.backArrow}>
-            ←
-          </Text>
+          <Icon color={color.primary.main} name="chevron-left" size={28} />
         </TouchableOpacity>
         <View style={styles.headerInfo}>
           <Text variant="h5" style={styles.headerTitle}>
@@ -175,7 +179,14 @@ export default function TableScreen() {
           ) : null}
         </View>
         {hasAlert && (
-          <TouchableOpacity onPress={handleAtendi} style={styles.atendiBtn}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            disabled={attending}
+            onPress={() => {
+              void handleAtendi();
+            }}
+            style={styles.atendiBtn}
+          >
             <Text variant="body2" style={styles.atendiBtnText}>
               {t('tables.attend')}
             </Text>
@@ -184,8 +195,14 @@ export default function TableScreen() {
       </View>
 
       {hasAlert && (
-        <UiAlert severity="error">{`🔔 ${t('tables.pendingAlert')}`}</UiAlert>
+        <UiAlert severity="error">
+          {waitLabel
+            ? `${t('tables.pendingAlert')} · ${waitLabel}`
+            : t('tables.pendingAlert')}
+        </UiAlert>
       )}
+
+      {attendError ? <UiAlert severity="error">{attendError}</UiAlert> : null}
 
       <CashBanner />
 
@@ -215,27 +232,28 @@ export default function TableScreen() {
                     </Text>
                   ) : null}
                   <Text variant="body2" style={styles.sessionSubtotal}>
-                    R$ {session.subtotal.toFixed(2).replace('.', ',')}
+                    R$ {openSessionChargeAmount(session).toFixed(2).replace('.', ',')}
                   </Text>
                 </View>
                 <View style={styles.sessionButtons}>
-                  <TouchableOpacity
-                    onPress={() => handleOpenMenu(session)}
-                    style={[styles.sessionBtn, styles.menuBtn, cashClosed && styles.disabledBtn]}
-                    disabled={cashClosed}
-                  >
-                    <Text variant="body2" style={styles.sessionBtnText}>
-                      {t('tables.menu')}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => handleOpenPreBill(session)}
-                    style={[styles.sessionBtn, styles.preBillBtn]}
-                  >
-                    <Text variant="body2" style={styles.sessionBtnText}>
-                      {t('tables.preBill')}
-                    </Text>
-                  </TouchableOpacity>
+                  <View style={[styles.sessionBtnWrap, cashClosed && styles.disabledBtn]}>
+                    <Button
+                      label={t('tables.menu')}
+                      size="small"
+                      variant="soft"
+                      disabled={Boolean(cashClosed)}
+                      onPress={() => handleOpenMenu(session)}
+                    />
+                  </View>
+                  <View style={styles.sessionBtnWrap}>
+                    <Button
+                      label={t('tables.preBill')}
+                      size="small"
+                      variant="soft"
+                      color="inherit"
+                      onPress={() => handleOpenPreBill(session)}
+                    />
+                  </View>
                 </View>
               </View>
             </View>
@@ -243,7 +261,7 @@ export default function TableScreen() {
         )}
 
         <Button
-          label={`+ ${t('tables.open')}`}
+          label={t('tables.open')}
           size="large"
           disabled={Boolean(cashClosed)}
           onPress={() => {
@@ -281,17 +299,18 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       fontSize: 13,
       fontWeight: '600',
     },
-    backArrow: {
-      color: color.primary.main,
-      fontSize: 24,
-      fontWeight: '300',
-    },
     backBtn: {
+      alignItems: 'center',
+      justifyContent: 'center',
       marginRight: 8,
-      padding: 4,
+      minHeight: tokens.touch.min,
+      minWidth: tokens.touch.min,
     },
     backBtnFallback: {
+      alignItems: 'center',
+      flexDirection: 'row',
       marginTop: 16,
+      minHeight: tokens.touch.min,
     },
     backBtnText: {
       color: color.primary.main,
@@ -313,7 +332,7 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
     emptyBox: {
       alignItems: 'center',
       backgroundColor: color.background.paper,
-      borderRadius: 12,
+      borderRadius: tokens.radius.lg,
       marginBottom: 16,
       padding: 24,
     },
@@ -353,11 +372,8 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       fontSize: 14,
       marginTop: 12,
     },
-    menuBtn: {
-      backgroundColor: color.primary.lighter,
-    },
-    preBillBtn: {
-      backgroundColor: color.success.lighter,
+    sessionBtnWrap: {
+      marginLeft: 8,
     },
     scroll: {
       flex: 1,
@@ -373,28 +389,13 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       marginBottom: 10,
       textTransform: 'uppercase',
     },
-    sessionBtn: {
-      alignItems: 'center',
-      borderRadius: 8,
-      justifyContent: 'center',
-      marginLeft: 6,
-      minHeight: tokens.touch.min,
-      minWidth: tokens.touch.min,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-    },
-    sessionBtnText: {
-      color: color.primary.dark,
-      fontSize: 13,
-      fontWeight: '600',
-    },
     sessionButtons: {
       flexDirection: 'row',
       flexShrink: 0,
     },
     sessionCard: {
       backgroundColor: color.background.paper,
-      borderRadius: 12,
+      borderRadius: tokens.radius.lg,
       marginBottom: 10,
       padding: 16,
     },

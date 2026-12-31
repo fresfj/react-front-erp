@@ -1,90 +1,113 @@
 /**
- * app/src/components/table-card.tsx
- *
- * Displays a single dining table: number, area, status badge,
- * open session count and pending-alert highlight.
+ * Dining table card: equal height, status by color, bell for pending call,
+ * table total highlighted so the waiter sees the open amount at a glance.
  */
 
-import { StyleSheet, TouchableOpacity, View } from 'react-native';
 import type { DiningTable } from '@erp/core';
+import { StyleSheet, TouchableOpacity, View } from 'react-native';
 
-import { Card, Chip, Text } from '@/components/ui';
+import { Card, Icon, Text } from '@/components/ui';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
-import type { LocaleKey } from '@/i18n';
-import type { ChipColor } from '@/components/ui';
 
 // ----------------------------------------------------------------------
 
 type Props = {
   table: DiningTable;
   openSessionsCount: number;
+  tableTotal: number;
   onPress: () => void;
 };
 
-// ----------------------------------------------------------------------
+const CARD_MIN_HEIGHT = 168;
 
-const STATUS_COLOR: Record<string, ChipColor> = {
-  available: 'success',
-  occupied: 'info',
-  closing: 'warning',
-};
-
-function statusKey(status: string): LocaleKey {
-  if (status === 'occupied') return 'tables.status.occupied';
-  if (status === 'closing') return 'tables.status.closing';
-  return 'tables.status.available';
+function formatMoney(value: number) {
+  return `R$ ${value.toFixed(2).replace('.', ',')}`;
 }
 
 // ----------------------------------------------------------------------
 
-export function TableCard({ table, openSessionsCount, onPress }: Props) {
+export function TableCard({ table, openSessionsCount, tableTotal, onPress }: Props) {
   const { t } = useI18n();
-  const { color } = useTheme();
+  const { color, tokens } = useTheme();
   const hasAlert = Boolean(table.pendingAlert?.id);
+  const isOccupied = table.status === 'occupied' || openSessionsCount > 0;
+  const iconColor = hasAlert
+    ? color.error.main
+    : isOccupied
+      ? color.warning.main
+      : color.success.main;
+  const totalColor = isOccupied ? color.warning.darker : color.text.disabled;
 
   return (
     <TouchableOpacity activeOpacity={0.75} onPress={onPress} style={styles.wrapper}>
       <Card
         style={[
           styles.card,
-          hasAlert && { borderColor: color.error.light, borderWidth: 2 },
+          {
+            borderColor: hasAlert
+              ? color.error.light
+              : isOccupied
+                ? color.warning.light
+                : color.success.light,
+            borderWidth: 1.5,
+            flex: 1,
+          },
         ]}
       >
-        {/* Number + alert dot */}
         <View style={styles.row}>
-          <Text variant="subtitle1">{t('tables.tableNumber', { number: table.number })}</Text>
-          {hasAlert && <Text variant="caption">🔴</Text>}
-        </View>
-
-        {/* Area */}
-        {table.area ? (
-          <Text variant="caption" style={{ color: color.text.secondary, marginTop: 2 }}>
-            {table.area}
-          </Text>
-        ) : null}
-
-        {/* Status chip */}
-        <View style={styles.chipWrapper}>
-          <Chip
-            label={t(statusKey(table.status))}
-            color={STATUS_COLOR[table.status] ?? 'info'}
-          />
-        </View>
-
-        {/* Alert label */}
-        {hasAlert && (
-          <View style={{ marginTop: 4 }}>
-            <Chip label={`⚠️ ${t('tables.pendingAlert')}`} color="error" />
+          <View
+            style={[
+              styles.iconBox,
+              {
+                backgroundColor: hasAlert
+                  ? color.error.lighter
+                  : isOccupied
+                    ? color.warning.lighter
+                    : color.success.lighter,
+                borderRadius: tokens.radius.md,
+              },
+            ]}
+          >
+            <Icon color={iconColor} name="tables" size={24} />
           </View>
-        )}
+          {hasAlert ? <Icon color={color.error.main} name="alerts" size={20} /> : null}
+        </View>
 
-        {/* Session count */}
-        {openSessionsCount > 0 && (
-          <Text variant="caption" style={{ color: color.text.secondary, marginTop: 4 }}>
-            {openSessionsCount} {t('tables.sessionCount')}
+        <Text numberOfLines={1} variant="h5" style={{ marginTop: tokens.spacing.unit }}>
+          {t('tables.tableNumber', { number: table.number })}
+        </Text>
+
+        <Text
+          numberOfLines={1}
+          variant="caption"
+          style={{ color: color.text.secondary, marginTop: 4, minHeight: 16 }}
+        >
+          {table.area?.trim() || t('tables.area.default')}
+        </Text>
+
+        <View
+          style={[
+            styles.totalBox,
+            {
+              backgroundColor: isOccupied
+                ? color.warning.lighter
+                : color.background.neutral,
+              borderRadius: tokens.radius.md,
+            },
+          ]}
+        >
+          <Text variant="subtitle1" style={{ color: totalColor, fontWeight: '800' }}>
+            {formatMoney(tableTotal)}
           </Text>
-        )}
+          <Text variant="caption" style={{ color: color.text.secondary, minHeight: 16 }}>
+            {openSessionsCount > 0
+              ? tableTotal > 0
+                ? `${openSessionsCount} ${t('tables.sessionCount')} · ${t('tables.totalWithFee')}`
+                : `${openSessionsCount} ${t('tables.sessionCount')}`
+              : ' '}
+          </Text>
+        </View>
       </Card>
     </TouchableOpacity>
   );
@@ -94,17 +117,31 @@ export function TableCard({ table, openSessionsCount, onPress }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    padding: 14,
+    flex: 1,
+    minHeight: CARD_MIN_HEIGHT,
+    padding: 16,
   },
-  chipWrapper: {
-    marginTop: 8,
+  iconBox: {
+    alignItems: 'center',
+    height: 40,
+    justifyContent: 'center',
+    width: 40,
   },
   row: {
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
+    minHeight: 40,
+  },
+  totalBox: {
+    marginTop: 12,
+    minHeight: 56,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   wrapper: {
-    margin: 6,
+    flex: 1,
+    margin: 8,
+    minHeight: CARD_MIN_HEIGHT,
   },
 });

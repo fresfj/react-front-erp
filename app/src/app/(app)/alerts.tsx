@@ -12,17 +12,20 @@
  * saveReadCache inside subscribeTables, so the cache stays current.
  */
 
+import type { DiningTable } from '@erp/core';
+
+import { formatStaffTableAlertCopy } from '@erp/core';
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, View } from 'react-native';
-import { useRouter } from 'expo-router';
-import type { DiningTable } from '@erp/core';
-import { formatStaffTableAlertCopy } from '@erp/core';
 
 import { dismissTablePendingAlert, subscribeTables } from '@/api/tables';
-import { Button, Card, Chip, Text } from '@/components/ui';
-import { useTheme } from '@/hooks/use-theme';
 import { useWaiterSession } from '@/auth/session';
+import { Button, Card, Chip, Icon, Text } from '@/components/ui';
+import { useNowTick } from '@/hooks/use-now-tick';
+import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
+import { formatAlertWaitLabel } from '@/lib/alert-wait-label';
 import { loadReadCache } from '@/lib/read-cache';
 import { mapWriteError } from '@/lib/write-error';
 
@@ -31,8 +34,9 @@ import { mapWriteError } from '@/lib/write-error';
 export default function AlertsScreen() {
   const { enterpriseId } = useWaiterSession();
   const { t } = useI18n();
-  const { color } = useTheme();
+  const { color, tokens } = useTheme();
   const router = useRouter();
+  const nowMs = useNowTick();
 
   const [tables, setTables] = useState<DiningTable[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,7 +124,7 @@ export default function AlertsScreen() {
           padding: 24,
         }}
       >
-        <Text variant="h4">🔔</Text>
+        <Icon color={color.text.disabled} name="alerts" size={48} />
         <Text variant="body1" style={{ color: color.text.secondary, marginTop: 12, textAlign: 'center' }}>
           {t('alerts.empty')}
         </Text>
@@ -144,9 +148,10 @@ export default function AlertsScreen() {
           waiterName: alert.waiterName,
         });
         const busy = dismissing === item.id;
+        const waitLabel = formatAlertWaitLabel(alert.createdAt, nowMs, t);
 
         return (
-          <Pressable onPress={() => handlePress(item.id)} style={{ marginBottom: 10 }}>
+          <Pressable onPress={() => handlePress(item.id)} style={{ marginBottom: 8 }}>
             <Card
               style={{
                 alignItems: 'center',
@@ -156,6 +161,19 @@ export default function AlertsScreen() {
                 padding: 16,
               }}
             >
+              <View
+                style={{
+                  alignItems: 'center',
+                  backgroundColor: color.error.lighter,
+                  borderRadius: tokens.radius.md,
+                  height: 40,
+                  justifyContent: 'center',
+                  marginRight: 12,
+                  width: 40,
+                }}
+              >
+                <Icon color={color.error.main} name="alerts" size={24} />
+              </View>
               <View style={{ flex: 1 }}>
                 <Text variant="subtitle1" numberOfLines={1} style={{ color: color.error.main }}>
                   {copy.title}
@@ -167,8 +185,16 @@ export default function AlertsScreen() {
                 >
                   {copy.body}
                 </Text>
-                <View style={{ marginTop: 8 }}>
+                <View style={{ alignItems: 'center', flexDirection: 'row', marginTop: 8 }}>
                   <Chip label={t('tables.pendingAlert')} color="error" />
+                  {waitLabel ? (
+                    <View style={{ alignItems: 'center', flexDirection: 'row', marginLeft: 8 }}>
+                      <Icon color={color.error.main} name="clock" size={16} />
+                      <Text variant="caption" style={{ color: color.error.main, marginLeft: 4 }}>
+                        {waitLabel}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
               </View>
               <View style={{ marginLeft: 12 }}>

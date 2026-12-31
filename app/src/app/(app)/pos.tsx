@@ -4,7 +4,7 @@
  * PDV (Point-of-Sale) screen.
  * Guarded in-screen: redirects to /(app) if canPos is false.
  *
- * Flow: search / scan → cart (+/−) → optional customer name → payment chip → checkout.
+ * Flow: search / scan → cart (+/−) → optional customer name → payment select → checkout.
  * Cash closed: checkout button disabled; CashBanner shows the warning.
  * Unknown barcode: Alert with the code; camera stays open.
  * Writes require network — Firebase throws on offline, caught and shown as Alert.
@@ -15,6 +15,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Pressable,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -29,14 +30,16 @@ import { createPosSale } from '@/api/sales';
 import { useTheme } from '@/hooks/use-theme';
 import { useWaiterSession } from '@/auth/session';
 import { CashBanner } from '@/components/cash-banner';
-import { PosScanModal } from '@/components/pos-scan-modal';
-import { Button, Text, TextField } from '@/components/ui';
+import { Button, Icon, Text, TextField } from '@/components/ui';
 import { useCashClosed } from '@/hooks/use-cash-closed';
 import { useI18n } from '@/i18n';
 import { findProductByBarcode } from '@/lib/barcode-lookup';
 import { getEffectiveProductPrice } from '@/lib/product-price';
 import { loadReadCache } from '@/lib/read-cache';
 import { mapWriteError } from '@/lib/write-error';
+import { bindPaymentSelectSession, unbindPaymentSelectSession } from '@/state/payment-select-session';
+import { bindPosCustomerSession, unbindPosCustomerSession } from '@/state/pos-customer-session';
+import { bindPosScanSession, unbindPosScanSession } from '@/state/pos-scan-session';
 
 // ----------------------------------------------------------------------
 
@@ -47,15 +50,14 @@ type CartItem = {
   unitCost: number;
 };
 
-const PAYMENT_METHODS: {
-  method: PosPaymentMethod;
-  labelKey: 'pos.cash' | 'pos.pix' | 'pos.creditCard' | 'pos.debitCard';
-}[] = [
-  { method: 'cash', labelKey: 'pos.cash' },
-  { method: 'pix', labelKey: 'pos.pix' },
-  { method: 'credit_card', labelKey: 'pos.creditCard' },
-  { method: 'debit_card', labelKey: 'pos.debitCard' },
-];
+function paymentLabelKey(
+  method: PosPaymentMethod
+): 'pos.cash' | 'pos.pix' | 'pos.creditCard' | 'pos.debitCard' {
+  if (method === 'pix') return 'pos.pix';
+  if (method === 'credit_card') return 'pos.creditCard';
+  if (method === 'debit_card') return 'pos.debitCard';
+  return 'pos.cash';
+}
 
 function roundMoney(n: number): number {
   return Math.round(n * 100) / 100;
@@ -79,7 +81,6 @@ export default function PosScreen() {
   const [customerPhone, setCustomerPhone] = useState('');
   const cashClosed = useCashClosed(enterpriseId);
   const [checkingOut, setCheckingOut] = useState(false);
-  const [scanVisible, setScanVisible] = useState(false);
   const checkoutLockRef = useRef(false);
 
   const styles = useMemo(() => createStyles(color, tokens), [color, tokens]);
@@ -135,11 +136,76 @@ export default function PosScreen() {
     });
   }, []);
 
+  const setItemQty = useCallback((productId: string, qty: number) => {
+    if (qty <= 0) {
+      setCart((prev) => prev.filter((i) => i.product.id !== productId));
+    } else {
+      setCart((prev) => prev.map((i) => (i.product.id === productId ? { ...i, qty } : i)));
+    }
+  }, []);
+
+  const handleScan = useCallback(
+    (code: string) => {
+      const product = findProductByBarcode(products, code);
+      if (!product) {
+        Alert.alert(t('pos.unknownCode'), code);
+        return;
+      }
+      addToCart(product);
+    },
+    [addToCart, products, t]
+  );
+
+  useEffect(() => {
+    bindPosScanSession({
+      onClear: () => setCart([]),
+      onCode: handleScan,
+      onDecrease: (key) => {
+        setCart((prev) => {
+          const row = prev.find((item) => item.product.id === key);
+          if (!row) return prev;
+          if (row.qty <= 1) return prev.filter((item) => item.product.id !== key);
+          return prev.map((item) =>
+            item.product.id === key ? { ...item, qty: item.qty - 1 } : item
+          );
+        });
+      },
+      onIncrease: (key) => {
+        setCart((prev) =>
+          prev.map((item) => (item.product.id === key ? { ...item, qty: item.qty + 1 } : item))
+        );
+      },
+      rows: cart.map((item) => ({
+        key: item.product.id,
+        productName: item.product.name,
+        qty: item.qty,
+        unitPrice: item.unitPrice,
+      })),
+    });
+  }, [cart, handleScan]);
+
+  useEffect(() => () => unbindPosScanSession(), []);
+
+  useEffect(() => {
+    bindPosCustomerSession({
+      name: customerName,
+      onSave: (name, phone) => {
+        setCustomerName(name);
+        setCustomerPhone(phone);
+      },
+      phone: customerPhone,
+    });
+  }, [customerName, customerPhone]);
+
+  useEffect(() => () => unbindPosCustomerSession(), []);
+
+  useEffect(() => () => unbindPaymentSelectSession(), []);
+
   // ── Early returns (after all hooks) ───────────────────────────────────
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" />
+        <ActivityIndicator color={color.primary.main} size="large" />
       </View>
     );
   }
@@ -153,24 +219,6 @@ export default function PosScreen() {
   const totalCost = cart.reduce((acc, i) => acc + i.qty * i.unitCost, 0);
   const canCheckout =
     cart.length > 0 && payment !== null && cashClosed === false && !checkingOut;
-
-  // ── Helper functions ──────────────────────────────────────────────────
-  function setItemQty(productId: string, qty: number) {
-    if (qty <= 0) {
-      setCart((prev) => prev.filter((i) => i.product.id !== productId));
-    } else {
-      setCart((prev) => prev.map((i) => (i.product.id === productId ? { ...i, qty } : i)));
-    }
-  }
-
-  function handleScan(code: string) {
-    const product = findProductByBarcode(products, code);
-    if (!product) {
-      Alert.alert(t('pos.unknownCode'), code);
-      return;
-    }
-    addToCart(product);
-  }
 
   async function handleCheckout() {
     if (checkoutLockRef.current) return;
@@ -247,23 +295,33 @@ export default function PosScreen() {
       <View style={styles.searchRow}>
         <View style={{ flex: 1 }}>
           <TextField
-            label={t('pos.search')}
             value={query}
             onChangeText={setQuery}
             placeholder={t('pos.search')}
             autoCapitalize="none"
             returnKeyType="search"
             clearButtonMode="while-editing"
+            accessibilityLabel={t('pos.search')}
           />
         </View>
-        <Button label={`📷 ${t('pos.scan')}`} onPress={() => setScanVisible(true)} size="small" />
+        <Pressable
+          accessibilityLabel={t('pos.scan')}
+          accessibilityRole="button"
+          onPress={() => router.push('/pos-scan')}
+          style={styles.scanBtn}
+        >
+          <Icon color={color.primary.contrastText} name="barcode" size={20} />
+          <Text variant="body2" style={styles.scanBtnText}>
+            {t('pos.scan')}
+          </Text>
+        </Pressable>
       </View>
 
       {/* ── Products list ── */}
       <View style={styles.productsArea}>
         {loadingProducts ? (
           <View style={styles.center}>
-            <ActivityIndicator />
+            <ActivityIndicator color={color.primary.main} />
             <Text variant="body2" style={styles.hintText}>
               {t('pos.loading')}
             </Text>
@@ -333,9 +391,7 @@ export default function PosScreen() {
                       style={styles.qtyBtn}
                       onPress={() => setItemQty(item.product.id, item.qty - 1)}
                     >
-                      <Text variant="subtitle1" style={styles.qtyBtnText}>
-                        −
-                      </Text>
+                      <Icon color={color.text.secondary} name="minus" size={18} />
                     </TouchableOpacity>
                     <Text variant="subtitle2" style={styles.qtyText}>
                       {item.qty}
@@ -344,9 +400,7 @@ export default function PosScreen() {
                       style={styles.qtyBtn}
                       onPress={() => setItemQty(item.product.id, item.qty + 1)}
                     >
-                      <Text variant="subtitle1" style={styles.qtyBtnText}>
-                        +
-                      </Text>
+                      <Icon color={color.text.secondary} name="plus" size={18} />
                     </TouchableOpacity>
                   </View>
                   <Text variant="body2" style={styles.cartLineTotal}>
@@ -365,49 +419,55 @@ export default function PosScreen() {
             </>
           )}
 
-          {/* Optional customer name */}
-          <View style={{ marginTop: 8, marginBottom: 10 }}>
-            <TextField
-              label={t('pos.customerName')}
-              value={customerName}
-              onChangeText={setCustomerName}
-              placeholder={t('pos.customerName')}
-              returnKeyType="next"
-            />
-          </View>
-          <View style={{ marginBottom: 10 }}>
-            <TextField
-              label={t('pos.customerPhone')}
-              value={customerPhone}
-              onChangeText={setCustomerPhone}
-              placeholder={t('pos.customerPhone')}
-              keyboardType="phone-pad"
-              returnKeyType="done"
-            />
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              bindPosCustomerSession({
+                name: customerName,
+                onSave: (name, phone) => {
+                  setCustomerName(name);
+                  setCustomerPhone(phone);
+                },
+                phone: customerPhone,
+              });
+              router.push('/pos-customer');
+            }}
+            style={styles.customerBtn}
+          >
+            <Icon color={color.text.secondary} name="account" size={20} />
+            <View style={{ flex: 1 }}>
+              <Text variant="subtitle2" style={{ color: color.text.primary }}>
+                {customerName.trim() || t('pos.customerCta')}
+              </Text>
+              <Text variant="caption" style={{ color: color.text.secondary, marginTop: 2 }}>
+                {customerPhone.trim() || t('pos.customerOptional')}
+              </Text>
+            </View>
+            <Icon color={color.text.secondary} name="chevron-right" size={20} />
+          </Pressable>
 
-          {/* Payment chips */}
-          <Text variant="subtitle2" style={styles.sectionLabel}>
-            {t('pos.payment')}
-          </Text>
-          <View style={styles.paymentChips}>
-            {PAYMENT_METHODS.map(({ method, labelKey }) => (
-              <TouchableOpacity
-                key={method}
-                style={[styles.chip, payment === method && styles.chipActive]}
-                onPress={() => setPayment(method)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: payment === method }}
-              >
-                <Text
-                  variant="body2"
-                  style={[styles.chipText, payment === method && styles.chipTextActive]}
-                >
-                  {t(labelKey)}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              bindPaymentSelectSession({
+                onSelect: setPayment,
+                selected: payment,
+              });
+              router.push('/payment-select');
+            }}
+            style={styles.customerBtn}
+          >
+            <Icon color={color.text.secondary} name="payment" size={20} />
+            <View style={{ flex: 1 }}>
+              <Text variant="subtitle2" style={{ color: color.text.primary }}>
+                {t('pos.payment')}
+              </Text>
+              <Text variant="caption" style={{ color: color.text.secondary, marginTop: 2 }}>
+                {payment ? t(paymentLabelKey(payment)) : t('pos.selectPayment')}
+              </Text>
+            </View>
+            <Icon color={color.text.secondary} name="chevron-right" size={20} />
+          </Pressable>
         </ScrollView>
 
         {/* Checkout button — always visible outside the ScrollView */}
@@ -422,12 +482,6 @@ export default function PosScreen() {
         </View>
       </View>
 
-      {/* Scan modal */}
-      <PosScanModal
-        visible={scanVisible}
-        onScanned={handleScan}
-        onClose={() => setScanVisible(false)}
-      />
     </View>
   );
 }
@@ -444,8 +498,8 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       borderTopColor: color.grey['300'],
       borderTopWidth: 1,
       maxHeight: '50%',
-      paddingBottom: 12,
-      paddingHorizontal: 12,
+      paddingBottom: 16,
+      paddingHorizontal: 16,
       paddingTop: 0,
     },
     bottomScroll: {
@@ -497,31 +551,6 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       fontSize: 16,
       fontWeight: '700',
     },
-    chip: {
-      alignItems: 'center',
-      borderColor: color.grey['300'],
-      borderRadius: 20,
-      borderWidth: 1,
-      justifyContent: 'center',
-      marginBottom: 4,
-      marginRight: 6,
-      minHeight: tokens.touch.min,
-      minWidth: tokens.touch.min,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-    },
-    chipActive: {
-      backgroundColor: color.primary.main,
-      borderColor: color.primary.main,
-    },
-    chipText: {
-      color: color.text.secondary,
-      fontSize: 13,
-    },
-    chipTextActive: {
-      color: color.primary.contrastText,
-      fontWeight: '600',
-    },
     container: {
       backgroundColor: color.background.neutral,
       flex: 1,
@@ -547,11 +576,6 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       color: color.text.disabled,
       fontSize: 13,
       marginTop: 8,
-    },
-    paymentChips: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      marginBottom: 4,
     },
     productInfo: {
       flex: 1,
@@ -584,18 +608,12 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
     qtyBtn: {
       alignItems: 'center',
       backgroundColor: color.background.neutral,
-      borderRadius: 4,
+      borderRadius: tokens.radius.md,
       height: tokens.touch.min,
       justifyContent: 'center',
       minHeight: tokens.touch.min,
       minWidth: tokens.touch.min,
       width: tokens.touch.min,
-    },
-    qtyBtnText: {
-      color: color.text.secondary,
-      fontSize: 16,
-      fontWeight: '700',
-      lineHeight: 20,
     },
     qtyRow: {
       alignItems: 'center',
@@ -612,8 +630,12 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
     scanBtn: {
       alignItems: 'center',
       backgroundColor: color.primary.main,
-      borderRadius: 8,
+      borderRadius: tokens.radius.md,
+      flexDirection: 'row',
+      gap: 8,
       justifyContent: 'center',
+      minHeight: tokens.touch.min,
+      minWidth: tokens.touch.min,
       paddingHorizontal: 12,
       paddingVertical: 8,
     },
@@ -633,14 +655,26 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
       paddingHorizontal: 12,
       paddingVertical: 8,
     },
+    customerBtn: {
+      alignItems: 'center',
+      backgroundColor: color.background.neutral,
+      borderRadius: tokens.radius.md,
+      flexDirection: 'row',
+      gap: 8,
+      marginBottom: 8,
+      marginTop: 8,
+      minHeight: tokens.touch.min,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
     searchRow: {
-      alignItems: 'flex-end',
+      alignItems: 'center',
       backgroundColor: color.background.paper,
       borderBottomColor: color.grey['300'],
       borderBottomWidth: 1,
       flexDirection: 'row',
       gap: 8,
-      padding: 12,
+      padding: 16,
     },
     sectionLabel: {
       color: color.text.secondary,

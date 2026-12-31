@@ -48,7 +48,6 @@ export function MenuList({ products, onSelectProduct }: Props) {
       {/* Search bar */}
       <View style={styles.searchRow}>
         <TextField
-          label={t('tables.search')}
           value={query}
           onChangeText={setQuery}
           placeholder={t('tables.search')}
@@ -261,11 +260,11 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
     },
     searchInput: {
       backgroundColor: color.background.neutral,
-      borderRadius: 10,
+      borderRadius: 8,
       color: color.text.primary,
       flex: 1,
       fontSize: 15,
-      paddingHorizontal: 14,
+      paddingHorizontal: 16,
       paddingVertical: 10,
     },
     searchRow: {

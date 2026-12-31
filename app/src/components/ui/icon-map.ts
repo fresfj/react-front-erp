@@ -7,6 +7,10 @@ export const ICON_MAP = {
   'sound-on': 'volume-high',
   'sound-off': 'volume-off',
   'chevron-right': 'chevron-right',
+  language: 'translate',
+  theme: 'theme-light-dark',
+  store: 'store-outline',
+  payment: 'credit-card-outline',
   logout: 'logout',
   eye: 'eye-outline',
   'eye-off': 'eye-off-outline',
@@ -14,6 +18,14 @@ export const ICON_MAP = {
   'alert-circle': 'alert-circle-outline',
   email: 'email-outline',
   lock: 'lock-outline',
+  camera: 'camera-outline',
+  clock: 'clock-outline',
+  plus: 'plus',
+  minus: 'minus',
+  close: 'close',
+  'chevron-left': 'chevron-left',
+  barcode: 'barcode-scan',
+  trash: 'trash-can-outline',
 } as const;
 
 export type IconName = keyof typeof ICON_MAP;
