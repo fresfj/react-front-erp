@@ -209,8 +209,13 @@ service cloud.firestore {
 
     match /enterprises/{enterpriseId}/sales/{id} {
       allow read: if erpHasPerm(enterpriseId, 'pos') || erpHasPerm(enterpriseId, 'customers');
-      allow create: if erpHasPerm(enterpriseId, 'pos') || erpHasPerm(enterpriseId, 'tables');
-      allow update, delete: if erpHasPerm(enterpriseId, 'pos');
+      allow create: if (erpHasPerm(enterpriseId, 'pos') || erpHasPerm(enterpriseId, 'tables'))
+        && request.resource.data.get('channel', 'pos') != 'table';
+      allow update: if erpHasPerm(enterpriseId, 'pos')
+        && resource.data.get('channel', 'pos') != 'table'
+        && request.resource.data.get('channel', 'pos') != 'table';
+      allow delete: if erpHasPerm(enterpriseId, 'pos')
+        && resource.data.get('channel', 'pos') != 'table';
     }
 
     match /enterprises/{enterpriseId}/onlineOrders/{id} {
@@ -238,7 +243,45 @@ service cloud.firestore {
 
     match /enterprises/{enterpriseId}/tableSessions/{id} {
       allow read: if erpHasPerm(enterpriseId, 'tables') || erpHasPerm(enterpriseId, 'pos');
-      allow write: if erpHasPerm(enterpriseId, 'tables') || erpHasPerm(enterpriseId, 'pos');
+      allow create: if (erpHasPerm(enterpriseId, 'tables') || erpHasPerm(enterpriseId, 'pos'))
+        && request.resource.data.status == 'open'
+        && !request.resource.data.keys().hasAny([
+          'paidItemKeys',
+          'saleIds',
+          'saleId',
+          'closedAt',
+          'peopleSplitCount',
+          'peopleSharesPaid',
+          'allocatedSubtotal'
+        ])
+        && (!('amountPaid' in request.resource.data) || request.resource.data.amountPaid == 0)
+        && (
+          !('remainingSubtotal' in request.resource.data)
+          || (
+            request.resource.data.remainingSubtotal is number
+            && request.resource.data.subtotal is number
+            && request.resource.data.remainingSubtotal == request.resource.data.subtotal
+          )
+        );
+      allow update: if (erpHasPerm(enterpriseId, 'tables') || erpHasPerm(enterpriseId, 'pos'))
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.status != 'closed'
+        && !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['amountPaid', 'paidItemKeys', 'saleIds', 'peopleSplitCount', 'peopleSharesPaid', 'saleId', 'closedAt', 'allocatedSubtotal'])
+        && (
+          !('remainingSubtotal' in request.resource.data.diff(resource.data).affectedKeys())
+          || (
+            request.resource.data.orderIds.size() > resource.data.orderIds.size()
+            && request.resource.data.remainingSubtotal is number
+            && request.resource.data.remainingSubtotal >= 0
+            && (
+              !('remainingSubtotal' in resource.data)
+                ? request.resource.data.remainingSubtotal >= resource.data.subtotal
+                : request.resource.data.remainingSubtotal >= resource.data.remainingSubtotal
+            )
+          )
+        );
+      allow delete: if false;
     }
 
     match /publicStoreIndex/{slug} {

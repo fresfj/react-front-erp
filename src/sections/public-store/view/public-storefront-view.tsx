@@ -94,6 +94,7 @@ import {
   getBannerDesktopAspectRatio,
   saveStorefrontScrollPosition,
   consumeStorefrontScrollPosition,
+  isPublicStorefrontNotFoundError,
 } from '../public-store-helpers';
 
 // ----------------------------------------------------------------------
@@ -358,10 +359,10 @@ export function PublicStorefrontView() {
 
   // Exibe erro caso a carga inicial do catálogo falhe
   useEffect(() => {
-    if (storeError) {
+    if (storeError && store) {
       toast.error(getFirebaseErrorMessage(storeError, t('publicStore.loadError')));
     }
-  }, [storeError, t]);
+  }, [store, storeError, t]);
 
   // Lista de categorias distintas disponíveis (com "Mais Pedidos" primeiro quando houver destaques)
   const hasFeaturedProducts = useMemo(
@@ -858,6 +859,7 @@ export function PublicStorefrontView() {
   }
 
   if (!store) {
+    const unavailable = Boolean(storeError) && !isPublicStorefrontNotFoundError(storeError);
     return (
       <Box
         sx={{
@@ -876,11 +878,10 @@ export function PublicStorefrontView() {
           sx={{ color: 'text.disabled', mb: 2 }}
         />
         <Typography variant="h5" sx={{ mb: 1, fontWeight: 700 }}>
-          Loja não encontrada
+          {unavailable ? t('publicStore.unavailable') : t('publicStore.notFound')}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 440 }}>
-          Não encontramos nenhuma loja associada ao endereço informado. Verifique o link e tente
-          novamente.
+          {unavailable ? t('publicStore.unavailableDesc') : t('publicStore.notFoundDesc')}
         </Typography>
       </Box>
     );

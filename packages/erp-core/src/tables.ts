@@ -53,6 +53,13 @@ export type TableSession = {
   serviceFeePercent?: number;
   serviceFeeAmount?: number;
   total: number;
+  amountPaid?: number;
+  remainingSubtotal?: number;
+  allocatedSubtotal?: number;
+  paidItemKeys?: string[];
+  saleIds?: string[];
+  peopleSplitCount?: number;
+  peopleSharesPaid?: number;
   saleId?: string;
   cashSessionId?: string;
   openedAt: string;

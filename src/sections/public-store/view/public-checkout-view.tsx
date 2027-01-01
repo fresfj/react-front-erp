@@ -61,7 +61,11 @@ import { trackAddToCart, trackCheckoutStart } from '../public-telemetry';
 import { CheckoutStepDelivery } from '../checkout/checkout-step-delivery';
 import { CheckoutStepperFooter } from '../checkout/checkout-stepper-footer';
 import { CheckoutAddressPickerDialog } from '../checkout-address-picker-dialog';
-import { PAYMENT_METHOD_CONFIG, PUBLIC_STORE_MAX_WIDTH } from '../public-store-helpers';
+import {
+  PAYMENT_METHOD_CONFIG,
+  PUBLIC_STORE_MAX_WIDTH,
+  isPublicStorefrontNotFoundError,
+} from '../public-store-helpers';
 import {
   isPhoneVerifiedForSlug,
   getVerifiedPublicCustomer,
@@ -581,10 +585,10 @@ export function PublicCheckoutView() {
   }, [activeTableCode, cart.lines.length, hydratingDraft, linkedDraftId, slug]);
 
   useEffect(() => {
-    if (storeError) {
+    if (storeError && store) {
       toast.error(getFirebaseErrorMessage(storeError, t('publicStore.loadError')));
     }
-  }, [storeError, t]);
+  }, [store, storeError, t]);
 
   const selectedSavedAddress = useMemo(() => {
     if (selectedAddressId) {
@@ -1309,6 +1313,7 @@ export function PublicCheckoutView() {
   }
 
   if (!store) {
+    const unavailable = Boolean(storeError) && !isPublicStorefrontNotFoundError(storeError);
     return (
       <Box
         sx={{
@@ -1328,10 +1333,13 @@ export function PublicCheckoutView() {
           sx={{ color: 'text.disabled', mb: 2 }}
         />
         <Typography variant="h5" sx={{ mb: 1, fontWeight: 700 }}>
-          Loja não encontrada
+          {unavailable ? t('publicStore.unavailable') : t('publicStore.notFound')}
         </Typography>
-        <Button variant="contained" onClick={handleBackToMenu} sx={{ mt: 2 }}>
-          Voltar ao cardápio
+        <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 440, mb: 2 }}>
+          {unavailable ? t('publicStore.unavailableDesc') : t('publicStore.notFoundDesc')}
+        </Typography>
+        <Button variant="contained" onClick={handleBackToMenu}>
+          {t('publicStore.backToMenu')}
         </Button>
       </Box>
     );

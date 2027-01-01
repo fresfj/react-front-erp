@@ -843,6 +843,9 @@
     "uncategorized": "Outros",
     "loadError": "Não foi possível carregar a loja",
     "notFound": "Loja não encontrada",
+    "notFoundDesc": "Não encontramos nenhuma loja associada ao endereço informado. Verifique o link e tente novamente.",
+    "unavailable": "Loja indisponível",
+    "unavailableDesc": "Não foi possível carregar as informações da empresa agora. Tente novamente em instantes.",
     "qty": "Quantidade",
     "notes": "Observação",
     "cancel": "Cancelar",
@@ -1957,5 +1960,11 @@
       "noExpiry": "Sem expiração",
       "walletDisabled": "Carteira não está ativada para esta loja."
     }
+  },
+  "tablesBill": {
+    "amountPaid": "Já pago",
+    "remaining": "Falta pagar",
+    "closeRemaining": "Fechar restante",
+    "refreshPreBill": "A comanda mudou. Atualize a pré-conta e tente de novo."
   }
 }

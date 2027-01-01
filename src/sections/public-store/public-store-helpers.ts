@@ -90,6 +90,17 @@ export function saveStorefrontScrollPosition(pathKey: string): void {
   }
 }
 
+export function isPublicStorefrontNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: string }).code || '');
+  const message = String((error as { message?: string }).message || '');
+  return (
+    code.includes('not-found') ||
+    message.includes('not-found') ||
+    message.toLowerCase().includes('store not found')
+  );
+}
+
 export function consumeStorefrontScrollPosition(pathKey: string): number | null {
   if (!pathKey || typeof window === 'undefined') return null;
   try {

@@ -671,6 +671,11 @@ exports.exchangeWaiterLoginQr = onCall(async (request) =>
   waiterLoginQr.handlers.exchangeWaiterLoginQr(request)
 );
 
+const tableSettlement = require('./table-settlement');
+exports.settleTableSessionPayment = onCall(async (request) =>
+  tableSettlement.handlers.settleTableSessionPayment(request)
+);
+
 /**
  * listEnterprises() — platform admin helper (also readable via rules)
  */

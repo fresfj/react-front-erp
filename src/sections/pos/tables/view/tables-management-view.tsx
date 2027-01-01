@@ -8,6 +8,7 @@ import type {
 } from 'src/api/firestore/online-orders';
 
 import { useSearchParams } from 'react-router-dom';
+import { tableItemKey, sessionRemainingCharge } from '@erp/core';
 import { useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
@@ -35,6 +36,7 @@ import { fCurrency } from 'src/utils/format-number';
 import { getFirebaseErrorMessage } from 'src/utils/firebase-error';
 import { digitsOnly, formatPhoneBr, isCompletePhoneBr } from 'src/utils/br-docs';
 
+import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { getEnterprise } from 'src/api/firestore/platform';
@@ -70,9 +72,42 @@ import { OrderTicketPrintDialog } from '../../order-ticket/order-ticket-print-di
 
 // ----------------------------------------------------------------------
 
+function sessionOpenRemainingSubtotal(session: TableSession): number {
+  if (typeof session.remainingSubtotal === 'number') return session.remainingSubtotal;
+  return Number(session.subtotal || session.total || 0);
+}
+
+function sessionOpenRemainingCharge(session: TableSession): number {
+  return sessionRemainingCharge(sessionOpenRemainingSubtotal(session), true);
+}
+
+function markPaidTicketItems(
+  sessionOrders: OnlineOrder[],
+  paidItemKeys: string[] | undefined
+): OnlineOrderItem[] {
+  const paid = new Set((paidItemKeys || []).map(String));
+  return sessionOrders.flatMap((order) =>
+    order.items.map((item, index) => {
+      if (!paid.has(tableItemKey(order.id, index))) return item;
+      const paidMark = 'Pago';
+      return {
+        ...item,
+        notes: item.notes?.trim() ? `${item.notes.trim()} · ${paidMark}` : paidMark,
+      };
+    })
+  );
+}
+
+function isAbortedSettleError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: unknown }).code ?? '').toLowerCase();
+  return code === 'aborted' || code.endsWith('/aborted');
+}
+
 export function TablesManagementView() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const { t: translate } = useTranslate('common');
   const { user } = useAuthContext();
   const enterpriseId = user?.enterpriseId as string | undefined;
 
@@ -196,7 +231,10 @@ export function TablesManagementView() {
     (t) => t.status === 'occupied' || (sessionsByTableId.get(t.id)?.length || 0) > 0
   ).length;
   const availableCount = tables.length - occupiedCount;
-  const openTotalAmount = openSessions.reduce((acc, s) => acc + Number(s.total || 0), 0);
+  const openTotalAmount = openSessions.reduce(
+    (acc, s) => acc + sessionOpenRemainingCharge(s),
+    0
+  );
 
   const handleSaveTable = useCallback(
     async (data: { number: string; label?: string; area?: string; capacity?: number }) => {
@@ -354,7 +392,11 @@ export function TablesManagementView() {
           setSelectedSessionId(null);
         }
       } catch (error) {
-        toast.error(getFirebaseErrorMessage(error, 'Erro ao encerrar comanda'));
+        toast.error(
+          isAbortedSettleError(error)
+            ? translate('tablesBill.refreshPreBill')
+            : getFirebaseErrorMessage(error, 'Erro ao encerrar comanda')
+        );
       } finally {
         setBusy(false);
       }
@@ -366,20 +408,32 @@ export function TablesManagementView() {
       selectedSessionOrders,
       selectedTable,
       selectedTableSessions,
+      translate,
       user,
     ]
   );
 
   const handlePrintSessionComanda = useCallback(
     (table: DiningTable, session: TableSession, sessionOrds: OnlineOrder[], includeServiceFee: boolean) => {
-      const items = sessionOrds.flatMap((o) => o.items);
+      const items = markPaidTicketItems(sessionOrds, session.paidItemKeys);
       if (!items.length) {
         toast.info('Nenhum item lançado nesta comanda para imprimir.');
         return;
       }
-      const subtotal = items.reduce((acc, it) => acc + Number(it.lineTotal || 0), 0);
-      const serviceFee = includeServiceFee ? Number((subtotal * 0.1).toFixed(2)) : 0;
+      const remainingSubtotal = sessionOpenRemainingSubtotal(session);
+      const remainingCharge = sessionRemainingCharge(remainingSubtotal, includeServiceFee);
+      const serviceFee = includeServiceFee
+        ? Math.round(remainingSubtotal * 0.1 * 100) / 100
+        : 0;
+      const amountPaid = Number(session.amountPaid || 0);
       const now = new Date().toISOString();
+      const notes = [
+        `Já pago: ${fCurrency(amountPaid)}`,
+        `Falta pagar: ${fCurrency(remainingCharge)}`,
+        includeServiceFee ? 'Inclui taxa de serviço (10%).' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
       setTicketOrder({
         id: session.id,
         code: `COM-M${table.number}`,
@@ -398,9 +452,9 @@ export function TablesManagementView() {
         tableSessionId: session.id,
         waiterName: session.waiterName,
         items,
-        subtotal,
-        total: subtotal + serviceFee,
-        notes: includeServiceFee ? 'Inclui taxa de serviço (10%).' : undefined,
+        subtotal: remainingSubtotal,
+        total: remainingCharge,
+        notes,
         createdAt: session.openedAt || now,
         updatedAt: now,
       });
@@ -412,12 +466,26 @@ export function TablesManagementView() {
     (table: DiningTable, tableSessList: TableSession[]) => {
       const sessionIds = new Set(tableSessList.map((s) => s.id));
       const allOrds = orders.filter((o) => o.tableSessionId && sessionIds.has(o.tableSessionId));
-      const items = allOrds.flatMap((o) => o.items);
+      const items = tableSessList.flatMap((session) =>
+        markPaidTicketItems(
+          allOrds.filter((order) => order.tableSessionId === session.id),
+          session.paidItemKeys
+        )
+      );
       if (!items.length) {
         toast.info('Nenhum item lançado nesta mesa para imprimir.');
         return;
       }
-      const subtotal = items.reduce((acc, it) => acc + Number(it.lineTotal || 0), 0);
+      const remainingSubtotal = tableSessList.reduce(
+        (acc, session) => acc + sessionOpenRemainingSubtotal(session),
+        0
+      );
+      const amountPaid = tableSessList.reduce(
+        (acc, session) => acc + Number(session.amountPaid || 0),
+        0
+      );
+      const remainingCharge = sessionRemainingCharge(remainingSubtotal, true);
+      const serviceFee = Math.round(remainingSubtotal * 0.1 * 100) / 100;
       const now = new Date().toISOString();
       setTicketOrder({
         id: table.id,
@@ -427,7 +495,7 @@ export function TablesManagementView() {
         customerName: `Todas (${tableSessList.length} comandas)`,
         customerPhone: '',
         deliveryType: 'table',
-        deliveryFee: 0,
+        deliveryFee: serviceFee,
         paymentMethod: 'cash',
         paymentChannel: 'on_delivery',
         paymentStatus: 'pay_on_delivery',
@@ -435,8 +503,9 @@ export function TablesManagementView() {
         tableId: table.id,
         tableNumber: table.number,
         items,
-        subtotal,
-        total: subtotal,
+        subtotal: remainingSubtotal,
+        total: remainingCharge,
+        notes: `Já pago: ${fCurrency(amountPaid)} · Falta pagar: ${fCurrency(remainingCharge)} · Inclui taxa de serviço (10%).`,
         createdAt: now,
         updatedAt: now,
       });
@@ -654,7 +723,10 @@ export function TablesManagementView() {
                 const tableSessions = sessionsByTableId.get(tbl.id) ?? [];
                 const isOccupied = tbl.status === 'occupied' || tableSessions.length > 0;
                 const isTableStopped = !tbl.acceptingOrders || !globalTablesEnabled;
-                const tableTotal = tableSessions.reduce((acc, s) => acc + Number(s.total || 0), 0);
+                const tableTotal = tableSessions.reduce(
+                  (acc, s) => acc + sessionOpenRemainingCharge(s),
+                  0
+                );
                 const firstSess = tableSessions[0];
 
                 return (
@@ -778,7 +850,7 @@ export function TablesManagementView() {
                           <Stack direction="row" justifyContent="space-between" alignItems="baseline">
                             <Typography
                               variant="subtitle1"
-                              color="warning.darker"
+                              color={theme.palette.mode === 'dark' ? 'warning.light' : 'warning.darker'}
                               sx={{ fontWeight: 800 }}
                             >
                               {fCurrency(tableTotal)}
@@ -794,7 +866,7 @@ export function TablesManagementView() {
                               <Chip
                                 key={s.id}
                                 size="small"
-                                label={`${s.customerName || `#${idx + 1}`} · ${fCurrency(s.total)}`}
+                                label={`${s.customerName || `#${idx + 1}`} · ${fCurrency(sessionOpenRemainingCharge(s))}`}
                                 onClick={() => {
                                   setSelectedTableId(tbl.id);
                                   setSelectedSessionId(s.id);
@@ -839,7 +911,7 @@ export function TablesManagementView() {
                                   const sessOrds = orders.filter(
                                     (o) => o.tableSessionId === firstSess.id
                                   );
-                                  handlePrintSessionComanda(tbl, firstSess, sessOrds, false);
+                                  handlePrintSessionComanda(tbl, firstSess, sessOrds, true);
                                 } else {
                                   setPrintMenuTable(tbl);
                                   printPopover.onOpen(e);
@@ -973,7 +1045,7 @@ export function TablesManagementView() {
                   const sessOrds = orders.filter((o) => o.tableSessionId === sess.id);
                   printPopover.onClose();
                   setPrintMenuTable(null);
-                  handlePrintSessionComanda(printMenuTable, sess, sessOrds, false);
+                  handlePrintSessionComanda(printMenuTable, sess, sessOrds, true);
                 }}
               >
                 <Iconify icon="solar:printer-minimalistic-bold" width={18} sx={{ color: 'primary.main' }} />
@@ -982,7 +1054,7 @@ export function TablesManagementView() {
                     {sess.customerName || `Comanda #${idx + 1}`}
                   </Typography>
                   <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.secondary' }}>
-                    {fCurrency(sess.total)}
+                    {fCurrency(sessionOpenRemainingCharge(sess))}
                   </Typography>
                 </Stack>
               </MenuItem>

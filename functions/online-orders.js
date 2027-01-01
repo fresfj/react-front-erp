@@ -1472,6 +1472,11 @@ async function placeOnlineOrderInternal(data, options = {}) {
           orderIds: [...(Array.isArray(matchedSession.orderIds) ? matchedSession.orderIds : []), ref.id],
           subtotal: nextSub,
           total: nextSub,
+          remainingSubtotal: roundMoney(
+            (typeof matchedSession.remainingSubtotal === 'number'
+              ? matchedSession.remainingSubtotal
+              : Number(matchedSession.subtotal || 0)) + subtotal
+          ),
           customerName: linkedCustomerName,
           customerPhone: linkedCustomerPhone,
           updatedAt: timestamp,
@@ -1490,6 +1495,8 @@ async function placeOnlineOrderInternal(data, options = {}) {
           orderIds: [ref.id],
           subtotal,
           total,
+          amountPaid: 0,
+          remainingSubtotal: subtotal,
           openedAt: timestamp,
           updatedAt: timestamp,
         });

@@ -8,9 +8,13 @@ export const DEFAULT_WAITER_INCLUDE_SERVICE_FEE = true;
 type OpenSessionAmount = {
   subtotal: number;
   total: number;
+  remainingSubtotal?: number;
 };
 
 function openSessionBaseAmount(session: OpenSessionAmount): number {
+  if (typeof session.remainingSubtotal === 'number') {
+    return session.remainingSubtotal;
+  }
   const subtotal = Number(session.subtotal || 0);
   if (subtotal > 0) return subtotal;
   return Number(session.total || 0);

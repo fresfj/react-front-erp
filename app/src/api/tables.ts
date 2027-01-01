@@ -22,7 +22,6 @@ import type {
 
 import {
   doc,
-  getDoc,
   query,
   where,
   orderBy,
@@ -31,17 +30,17 @@ import {
   writeBatch,
   deleteField,
 } from 'firebase/firestore';
-import { computeTableSessionTotals, isValidWaiterTableOrder, roundMoney } from '@erp/core';
+import { httpsCallable } from 'firebase/functions';
+import { isValidWaiterTableOrder, roundMoney } from '@erp/core';
 
-import { db } from '@/lib/firebase';
+import { db, functions } from '@/lib/firebase';
 import { saveReadCache } from '@/lib/read-cache';
 
 import type { SessionOrderSummary } from './orders';
 
 import { checkHasOpenCashSession, listCashSessions } from './cash';
-import { enqueueNfceAfterSale } from './nfce';
 import { omitUndefined } from './omit-undefined';
-import { enterpriseCollection, enterpriseDoc } from './paths';
+import { enterpriseCollection } from './paths';
 import { buildWaiterOrderDoc } from './waiter-order-payload';
 
 // ----------------------------------------------------------------------
@@ -151,6 +150,17 @@ function mapTableSession(id: string, data: Record<string, unknown>): TableSessio
     serviceFeeAmount:
       typeof data.serviceFeeAmount === 'number' ? data.serviceFeeAmount : undefined,
     total: Number(data.total ?? 0),
+    amountPaid: typeof data.amountPaid === 'number' ? data.amountPaid : undefined,
+    remainingSubtotal:
+      typeof data.remainingSubtotal === 'number' ? data.remainingSubtotal : undefined,
+    allocatedSubtotal:
+      typeof data.allocatedSubtotal === 'number' ? data.allocatedSubtotal : undefined,
+    paidItemKeys: Array.isArray(data.paidItemKeys) ? data.paidItemKeys.map(String) : undefined,
+    saleIds: Array.isArray(data.saleIds) ? data.saleIds.map(String) : undefined,
+    peopleSplitCount:
+      typeof data.peopleSplitCount === 'number' ? data.peopleSplitCount : undefined,
+    peopleSharesPaid:
+      typeof data.peopleSharesPaid === 'number' ? data.peopleSharesPaid : undefined,
     saleId: optStr(data.saleId),
     cashSessionId: optStr(data.cashSessionId),
     openedAt: String(data.openedAt ?? ''),
@@ -169,12 +179,6 @@ function generateTableOrderCode(tableNumber: string): string {
   const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
   const cleanNum = tableNumber.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'M';
   return `MS-${cleanNum}-${suffix}`;
-}
-
-function generateSaleCode(): string {
-  const ymd = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `VD-${ymd}-${suffix}`;
 }
 
 // ----------------------------------------------------------------------
@@ -200,13 +204,9 @@ async function requireOpenCash(enterpriseId: string): Promise<string> {
 
 export type AppPayOnDeliveryMethod = 'cash' | 'pix' | 'credit_card' | 'debit_card';
 
-// ----------------------------------------------------------------------
-// CMV helpers — mirrors web src/api/firestore/tables.ts
-// ----------------------------------------------------------------------
-
 /**
- * Slim product shape required to resolve unit cost at session close.
- * Task 10 UI will pass WaiterProduct[] (which satisfies this contract).
+ * Slim product shape kept on `closeTableSession` so existing call sites stay valid.
+ * Unit cost is resolved on the Function.
  */
 export type CloseSessionProduct = {
   id: string;
@@ -215,23 +215,33 @@ export type CloseSessionProduct = {
   comboItems?: { productId: string; qty: number }[];
 };
 
-function resolveProductUnitCost(
-  productId: string,
-  productsById: Map<string, CloseSessionProduct>
-): number {
-  const prod = productsById.get(productId);
-  if (!prod) return 0;
-  if (typeof prod.costPrice === 'number' && prod.costPrice > 0) {
-    return roundMoney(prod.costPrice);
-  }
-  if (prod.isCombo && Array.isArray(prod.comboItems) && prod.comboItems.length > 0) {
-    const sum = prod.comboItems.reduce((acc, ci) => {
-      const comp = productsById.get(ci.productId);
-      return acc + Number(comp?.costPrice || 0) * Number(ci.qty || 1);
-    }, 0);
-    return roundMoney(sum);
-  }
-  return 0;
+export type SettleTableSessionPaymentInput = {
+  sessionId: string;
+  splitMode: 'full' | 'items' | 'people' | 'custom';
+  paymentMethod: AppPayOnDeliveryMethod;
+  includeServiceFee: boolean;
+  itemKeys?: string[];
+  peopleCount?: number;
+  customAmount?: number;
+};
+
+export async function settleTableSessionPayment(
+  enterpriseId: string,
+  input: SettleTableSessionPaymentInput
+): Promise<{
+  saleId: string;
+  remainingSubtotal: number;
+  remainingAmount: number;
+  sessionClosed: boolean;
+}> {
+  const fn = httpsCallable(functions, 'settleTableSessionPayment');
+  const result = await fn({ enterpriseId, ...input });
+  return result.data as {
+    saleId: string;
+    remainingSubtotal: number;
+    remainingAmount: number;
+    sessionClosed: boolean;
+  };
 }
 
 // ----------------------------------------------------------------------
@@ -326,6 +336,8 @@ export async function openNewTableSession(
       orderIds: [],
       subtotal: 0,
       total: 0,
+      amountPaid: 0,
+      remainingSubtotal: 0,
       openedAt: ts,
       updatedAt: ts,
     } as Record<string, unknown>)
@@ -426,6 +438,11 @@ export async function submitWaiterTableOrder(
         orderIds: [...activeSession.orderIds, orderRef.id],
         subtotal: nextSubtotal,
         total: nextSubtotal,
+        remainingSubtotal: roundMoney(
+          (typeof activeSession.remainingSubtotal === 'number'
+            ? activeSession.remainingSubtotal
+            : activeSession.subtotal) + orderSubtotal
+        ),
         waiterUid: activeSession.waiterUid || waiterUid,
         waiterName: activeSession.waiterName || waiterName,
         customerName: linkedCustomerName || undefined,
@@ -451,6 +468,8 @@ export async function submitWaiterTableOrder(
         orderIds: [orderRef.id],
         subtotal: orderSubtotal,
         total: orderSubtotal,
+        amountPaid: 0,
+        remainingSubtotal: orderSubtotal,
         openedAt: ts,
         updatedAt: ts,
       } as Record<string, unknown>)
@@ -490,9 +509,9 @@ export async function submitWaiterTableOrder(
 }
 
 /**
- * Close a table session, generate a sale, and mark all orders as delivered.
- * Requires an open cash session.
- * Best-effort NFC-e emission after the sale is committed.
+ * Close a table session by settling the remaining amount (`splitMode: 'full'`).
+ * The Function writes the sale, closes the session, and handles NFC-e.
+ * Extra product/order args stay on the signature so existing call sites remain valid.
  */
 export async function closeTableSession(
   enterpriseId: string,
@@ -509,158 +528,15 @@ export async function closeTableSession(
     closedByName: string;
   }
 ): Promise<{ saleId: string }> {
-  const {
-    table,
-    session,
-    remainingOpenSessions = [],
-    sessionOrders,
-    products = [],
+  const { session, paymentMethod, includeServiceFee } = params;
+
+  const settled = await settleTableSessionPayment(enterpriseId, {
+    sessionId: session.id,
+    splitMode: 'full',
     paymentMethod,
     includeServiceFee,
-    closedByUid,
-    closedByEmail,
-    closedByName,
-  } = params;
-
-  const cashSessionId = await requireOpenCash(enterpriseId);
-
-  const ts = new Date().toISOString();
-
-  const orderTotals =
-    sessionOrders.length > 0 ? sessionOrders.map((o) => o.total) : [session.subtotal];
-
-  const { subtotal, serviceFeePercent, serviceFeeAmount, total } = computeTableSessionTotals({
-    orderTotals,
-    includeServiceFee,
   });
-
-  const allItems = sessionOrders.flatMap((o) => o.items);
-  const productsById = new Map<string, CloseSessionProduct>();
-  products.forEach((p) => productsById.set(p.id, p));
-
-  const persistedItems = allItems.map((item) => {
-    const unitCost = resolveProductUnitCost(item.productId, productsById);
-    return {
-      productId: item.productId,
-      productName: item.productName,
-      productSku: item.productSku,
-      unit: item.unit,
-      qty: item.qty,
-      unitPrice: item.unitPrice,
-      unitCost,
-      lineTotal: item.lineTotal,
-    };
-  });
-
-  const totalCost = roundMoney(
-    persistedItems.reduce((acc, item) => acc + item.unitCost * Number(item.qty || 0), 0)
-  );
-  const grossProfit = roundMoney(total - totalCost);
-
-  const wb = writeBatch(db);
-  const saleRef = doc(enterpriseCollection(enterpriseId, 'sales'));
-
-  wb.set(
-    saleRef,
-    omitUndefined({
-      code: generateSaleCode(),
-      customerName: session.customerName
-        ? `Mesa ${table.number} · ${session.customerName}`
-        : `Mesa ${table.number}`,
-      customerPhone: session.customerPhone || '',
-      sellerUid: closedByUid,
-      sellerEmail: closedByEmail || undefined,
-      items: persistedItems,
-      subtotal,
-      discountAmount: 0,
-      discountPercent: 0,
-      deliveryFee: serviceFeeAmount,
-      total,
-      totalCost,
-      grossProfit,
-      payments: [{ method: paymentMethod, amount: total }],
-      paidAmount: total,
-      changeAmount: 0,
-      deliveryType: 'pickup',
-      notes: includeServiceFee
-        ? `Mesa ${table.number}${session.customerName ? ` (${session.customerName})` : ''} · Garçom: ${closedByName} · Taxa de serviço 10% (${serviceFeeAmount.toFixed(2)})`
-        : `Mesa ${table.number}${session.customerName ? ` (${session.customerName})` : ''} · Garçom: ${closedByName}`,
-      channel: 'table',
-      tableId: table.id,
-      tableNumber: table.number,
-      tableSessionId: session.id,
-      cashSessionId,
-      status: 'completed',
-      createdAt: ts,
-      updatedAt: ts,
-    } as Record<string, unknown>)
-  );
-
-  // Mark all session orders as delivered / finished in Kanban
-  sessionOrders.forEach((ord) => {
-    const orderRef = doc(enterpriseCollection(enterpriseId, 'onlineOrders'), ord.id);
-    wb.update(orderRef, {
-      fulfillmentStatus: 'delivered',
-      saleId: saleRef.id,
-      cashSessionId,
-      deliveredAt: ts,
-      updatedAt: ts,
-    });
-  });
-
-  // Close this table session
-  const sessionRef = doc(enterpriseCollection(enterpriseId, 'tableSessions'), session.id);
-  wb.update(sessionRef, {
-    status: 'closed',
-    subtotal,
-    serviceFeePercent,
-    serviceFeeAmount,
-    total,
-    saleId: saleRef.id,
-    cashSessionId,
-    closedAt: ts,
-    updatedAt: ts,
-  });
-
-  // Keep table occupied if other individual comandas are still open; otherwise free table
-  const tableRef = doc(enterpriseCollection(enterpriseId, 'tables'), table.id);
-  const nextRemaining = remainingOpenSessions.find((s) => s.id !== session.id);
-  if (nextRemaining) {
-    wb.update(tableRef, {
-      status: 'occupied',
-      activeSessionId: nextRemaining.id,
-      customerName: nextRemaining.customerName || '',
-      customerPhone: nextRemaining.customerPhone || '',
-      waiterUid: nextRemaining.waiterUid || '',
-      waiterName: nextRemaining.waiterName || '',
-      updatedAt: ts,
-    });
-  } else {
-    wb.update(tableRef, {
-      status: 'available',
-      activeSessionId: '',
-      waiterUid: '',
-      waiterName: '',
-      customerName: '',
-      customerPhone: '',
-      updatedAt: ts,
-    });
-  }
-
-  await wb.commit();
-
-  // Best-effort NFC-e — failure must NOT roll back the sale
-  try {
-    const entSnap = await getDoc(enterpriseDoc(enterpriseId));
-    const nfceEnabled = entSnap.exists()
-      ? Boolean((entSnap.data() as Record<string, unknown>).nfceEnabled)
-      : false;
-    await enqueueNfceAfterSale(enterpriseId, saleRef.id, nfceEnabled);
-  } catch {
-    // Sale already persisted; NFC-e can retry later
-  }
-
-  return { saleId: saleRef.id };
+  return { saleId: settled.saleId };
 }
 
 /**

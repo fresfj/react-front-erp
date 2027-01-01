@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveTableCardVisual } from './table-card-visual';
 
 describe('resolveTableCardVisual', () => {
-  it('keeps a free table quiet with empty total', () => {
+  it('marks a free table as free with empty total', () => {
     expect(
       resolveTableCardVisual({
         pendingAlertId: null,
@@ -14,13 +14,14 @@ describe('resolveTableCardVisual', () => {
     ).toEqual({
       hasAlert: false,
       isOccupied: false,
-      borderKind: 'quiet',
-      iconKind: 'quiet',
+      statusKind: 'free',
+      borderKind: 'free',
+      iconKind: 'free',
       totalKind: 'empty',
     });
   });
 
-  it('keeps an occupied table quiet and marks a positive total as amount', () => {
+  it('marks an occupied table as occupied with amount total', () => {
     expect(
       resolveTableCardVisual({
         pendingAlertId: undefined,
@@ -31,8 +32,9 @@ describe('resolveTableCardVisual', () => {
     ).toEqual({
       hasAlert: false,
       isOccupied: true,
-      borderKind: 'quiet',
-      iconKind: 'quiet',
+      statusKind: 'occupied',
+      borderKind: 'occupied',
+      iconKind: 'occupied',
       totalKind: 'amount',
     });
   });
@@ -43,11 +45,16 @@ describe('resolveTableCardVisual', () => {
         status: 'available',
         openSessionsCount: 1,
         tableTotal: 0,
-      }).isOccupied
-    ).toBe(true);
+      })
+    ).toMatchObject({
+      isOccupied: true,
+      statusKind: 'occupied',
+      borderKind: 'occupied',
+      iconKind: 'occupied',
+    });
   });
 
-  it('marks a pending call as alert and keeps empty total empty', () => {
+  it('lets a pending call win over occupied status', () => {
     expect(
       resolveTableCardVisual({
         pendingAlertId: 'alert-1',
@@ -58,6 +65,7 @@ describe('resolveTableCardVisual', () => {
     ).toEqual({
       hasAlert: true,
       isOccupied: true,
+      statusKind: 'alert',
       borderKind: 'alert',
       iconKind: 'alert',
       totalKind: 'empty',
@@ -71,7 +79,10 @@ describe('resolveTableCardVisual', () => {
         status: 'available',
         openSessionsCount: 0,
         tableTotal: 0,
-      }).hasAlert
-    ).toBe(false);
+      })
+    ).toMatchObject({
+      hasAlert: false,
+      statusKind: 'free',
+    });
   });
 });

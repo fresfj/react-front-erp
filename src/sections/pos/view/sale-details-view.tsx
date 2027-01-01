@@ -100,6 +100,12 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
 
   const anyDialogOpen = cupomDialog.value || emailDialog.value || whatsappDialog.value;
 
+  const clientSimulatesNfce =
+    !enterprise ||
+    enterprise.fiscalIssuerProvider === 'sefaz-simulator' ||
+    !enterprise.hasFiscalSecrets;
+  const hideTableClientNfceIssue = sale?.channel === 'table' && clientSimulatesNfce;
+
   useEffect(() => {
     if (!standalone || !onNewSale) return undefined;
     setAutoNewSaleSec(30);
@@ -149,14 +155,10 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
 
   const handleIssueNfce = useCallback(async () => {
     if (!enterpriseId || !sale) return;
+    if (sale.channel === 'table' && clientSimulatesNfce) return;
     setIssuingNfce(true);
     try {
-      const shouldSimulate =
-        !enterprise ||
-        enterprise.fiscalIssuerProvider === 'sefaz-simulator' ||
-        !enterprise.hasFiscalSecrets;
-
-      if (shouldSimulate && enterprise) {
+      if (clientSimulatesNfce && enterprise) {
         const sim = await simulateSefazNfceForSale(enterpriseId, sale, enterprise);
         setLastSimulatedXml(sim.xmlPreview);
         toast.success(
@@ -174,7 +176,7 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
     } finally {
       setIssuingNfce(false);
     }
-  }, [enterpriseId, sale, enterprise, loadSale, t]);
+  }, [enterpriseId, sale, enterprise, clientSimulatesNfce, loadSale, t]);
 
   const handleDownloadSimulatedXml = useCallback(() => {
     if (!lastSimulatedXml || !sale?.nfceKey) return;
@@ -193,6 +195,7 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
     setIssuingNfce(true);
     try {
       if (sale.nfceSimulated) {
+        if (sale.channel === 'table') return;
         const ref = doc(enterpriseCollection(enterpriseId, 'sales'), sale.id);
         await updateDoc(ref, {
           nfceStatus: 'cancelled',
@@ -258,7 +261,12 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
       } else if (key === 'e') {
         e.preventDefault();
         emailDialog.onTrue();
-      } else if (key === 'n' && sale?.nfceStatus !== 'authorized' && sale?.status === 'completed') {
+      } else if (
+        key === 'n' &&
+        sale?.nfceStatus !== 'authorized' &&
+        sale?.status === 'completed' &&
+        !hideTableClientNfceIssue
+      ) {
         e.preventDefault();
         handleIssueNfce();
       }
@@ -271,6 +279,7 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
     emailDialog,
     whatsappDialog,
     sale,
+    hideTableClientNfceIssue,
     handleIssueNfce,
     handleOpenPdf,
     handlePrintCupom,
@@ -287,7 +296,9 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
 
     setSendingEmail(true);
     try {
-      await recordSaleEmailSent(enterpriseId, sale.id, cleanEmail);
+      if (sale.channel !== 'table') {
+        await recordSaleEmailSent(enterpriseId, sale.id, cleanEmail);
+      }
 
       const enterpriseHeader = [
         enterprise?.tradeName || enterprise?.name || 'ERP MINIMALS',
@@ -346,6 +357,7 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
 
   const handleChangeStatus = async (newStatus: 'completed' | 'cancelled') => {
     if (!enterpriseId || !sale || sale.status === newStatus) return;
+    if (sale.channel === 'table') return;
     if (newStatus === 'cancelled') {
       try {
         await cancelSale(enterpriseId, sale);
@@ -485,8 +497,13 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
               <Button
                 color="inherit"
                 variant="outlined"
-                endIcon={<Iconify icon="eva:arrow-ios-downward-fill" />}
-                onClick={popover.onOpen}
+                endIcon={
+                  sale.channel === 'table' ? undefined : (
+                    <Iconify icon="eva:arrow-ios-downward-fill" />
+                  )
+                }
+                onClick={sale.channel === 'table' ? undefined : popover.onOpen}
+                disabled={sale.channel === 'table'}
               >
                 {sale.status === 'completed'
                   ? t('pos.status.completed')
@@ -495,7 +512,8 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
 
               {sale.nfceStatus !== 'authorized' &&
                 sale.nfceStatus !== 'cancelled' &&
-                sale.status === 'completed' && (
+                sale.status === 'completed' &&
+                !hideTableClientNfceIssue && (
                   <Tooltip title="Emitir NFC-e na SEFAZ [Atalho: N]">
                     <LoadingButton
                       color="info"
@@ -510,7 +528,9 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
                     </LoadingButton>
                   </Tooltip>
                 )}
-              {sale.nfceStatus === 'authorized' && sale.status === 'completed' && (
+              {sale.nfceStatus === 'authorized' &&
+                sale.status === 'completed' &&
+                !(sale.channel === 'table' && sale.nfceSimulated) && (
                 <LoadingButton
                   color="error"
                   variant="soft"
@@ -602,15 +622,17 @@ export function SaleDetailsView({ saleId, standalone = false, onNewSale }: Props
             >
               {t('pos.status.completed')}
             </MenuItem>
-            <MenuItem
-              selected={sale?.status === 'cancelled'}
-              onClick={() => {
-                popover.onClose();
-                handleChangeStatus('cancelled');
-              }}
-            >
-              {t('pos.status.cancelled')}
-            </MenuItem>
+            {sale?.channel !== 'table' && (
+              <MenuItem
+                selected={sale?.status === 'cancelled'}
+                onClick={() => {
+                  popover.onClose();
+                  handleChangeStatus('cancelled');
+                }}
+              >
+                {t('pos.status.cancelled')}
+              </MenuItem>
+            )}
           </MenuList>
         </CustomPopover>
 

@@ -843,6 +843,9 @@
     "uncategorized": "Other",
     "loadError": "Could not load the store",
     "notFound": "Store not found",
+    "notFoundDesc": "We could not find a store for this address. Check the link and try again.",
+    "unavailable": "Store unavailable",
+    "unavailableDesc": "Company information could not be loaded right now. Please try again in a moment.",
     "qty": "Quantity",
     "notes": "Notes",
     "cancel": "Cancel",
@@ -1957,5 +1960,11 @@
       "noExpiry": "No expiry",
       "walletDisabled": "Wallet is not enabled for this store."
     }
+  },
+  "tablesBill": {
+    "amountPaid": "Already paid",
+    "remaining": "Left to pay",
+    "closeRemaining": "Close remaining",
+    "refreshPreBill": "The tab changed. Refresh the pre-bill and try again."
   }
 }

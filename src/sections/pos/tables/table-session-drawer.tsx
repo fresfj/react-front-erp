@@ -10,6 +10,7 @@ import type {
   SelectedProductComplement,
 } from 'src/sections/inventory/product/complement-rules';
 
+import { sessionRemainingCharge } from '@erp/core';
 import { useMemo, useState, useEffect } from 'react';
 
 import Box from '@mui/material/Box';
@@ -35,6 +36,7 @@ import { formatPhoneBr, isCompletePhoneBr } from 'src/utils/br-docs';
 import { getEffectiveProductPrice } from 'src/utils/product-pricing';
 import { getHighlightParts, smartSearchProducts } from 'src/utils/smart-product-search';
 
+import { useTranslate } from 'src/locales';
 import { varAlpha } from 'src/theme/styles';
 
 import { Label } from 'src/components/label';
@@ -92,6 +94,7 @@ export function TableSessionDrawer({
   sessionPhoneFill,
   onSessionPhoneFillChange,
 }: Props) {
+  const { t } = useTranslate('common');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [isSearching, setIsSearching] = useState(false);
@@ -278,10 +281,17 @@ export function TableSessionDrawer({
     sessionOrders.length > 0
       ? sessionOrders.reduce((acc, o) => acc + Number(o.total || 0), 0)
       : activeSession?.subtotal || 0;
-  const serviceFeeAmount = includeServiceFee
-    ? Math.round(currentSessionSubtotal * 0.1 * 100) / 100
-    : 0;
-  const finalCloseTotal = Math.round((currentSessionSubtotal + serviceFeeAmount) * 100) / 100;
+  const remainingSubtotal =
+    typeof activeSession?.remainingSubtotal === 'number'
+      ? activeSession.remainingSubtotal
+      : currentSessionSubtotal;
+  const amountPaid = Number(activeSession?.amountPaid || 0);
+  const remainingCharge = sessionRemainingCharge(remainingSubtotal, includeServiceFee);
+  const chipCharge = (session: TableSession) => {
+    const sessionRemaining =
+      typeof session.remainingSubtotal === 'number' ? session.remainingSubtotal : session.subtotal;
+    return sessionRemainingCharge(sessionRemaining, includeServiceFee);
+  };
 
   const handleSendOrder = async () => {
     if (!draftItems.length) return;
@@ -390,7 +400,7 @@ export function TableSessionDrawer({
                   return (
                     <Chip
                       key={sess.id}
-                      label={`${labelName} · ${fCurrency(sess.total)}`}
+                      label={`${labelName} · ${fCurrency(chipCharge(sess))}`}
                       color={isSelected ? 'primary' : 'default'}
                       variant={isSelected ? 'filled' : 'outlined'}
                       onClick={() => {
@@ -470,7 +480,7 @@ export function TableSessionDrawer({
                   Pedidos · {activeSession.customerName || 'Comanda Principal'} ({sessionOrders.length})
                 </Typography>
                 <Typography variant="subtitle1" color="primary.main" sx={{ fontWeight: 800 }}>
-                  {fCurrency(currentSessionSubtotal)}
+                  {fCurrency(remainingCharge)}
                 </Typography>
               </Stack>
 
@@ -516,6 +526,25 @@ export function TableSessionDrawer({
                 ))}
               </Stack>
 
+              <Stack spacing={0.5} sx={{ mt: 1.5 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="caption" color="text.secondary">
+                    {t('tablesBill.amountPaid')}
+                  </Typography>
+                  <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                    {fCurrency(amountPaid)}
+                  </Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="caption" color="text.secondary">
+                    {t('tablesBill.remaining')}
+                  </Typography>
+                  <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                    {fCurrency(remainingCharge)}
+                  </Typography>
+                </Stack>
+              </Stack>
+
               {!showCloseBox ? (
                 <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
                   <Button
@@ -526,7 +555,7 @@ export function TableSessionDrawer({
                     startIcon={<Iconify icon="solar:check-circle-bold" />}
                   >
                     Encerrar {activeSession.customerName ? activeSession.customerName : 'Comanda'} (
-                    {fCurrency(currentSessionSubtotal)})
+                    {fCurrency(remainingCharge)})
                   </Button>
                 </Stack>
               ) : (
@@ -542,7 +571,7 @@ export function TableSessionDrawer({
                       />
                     }
                     label={`Incluir taxa de serviço (10% · +${fCurrency(
-                      Math.round(currentSessionSubtotal * 0.1 * 100) / 100
+                      Math.round(remainingSubtotal * 0.1 * 100) / 100
                     )})`}
                   />
 
@@ -563,7 +592,7 @@ export function TableSessionDrawer({
                   <Stack direction="row" justifyContent="space-between" alignItems="center">
                     <Typography variant="subtitle2">Total a cobrar:</Typography>
                     <Typography variant="h6" color="success.main" sx={{ fontWeight: 800 }}>
-                      {fCurrency(finalCloseTotal)}
+                      {fCurrency(remainingCharge)}
                     </Typography>
                   </Stack>
 
@@ -583,7 +612,7 @@ export function TableSessionDrawer({
                       loading={busy}
                       onClick={() => onCloseTable(paymentMethod, includeServiceFee)}
                     >
-                      Fechar
+                      {amountPaid > 0 ? t('tablesBill.closeRemaining') : 'Fechar'}
                     </LoadingButton>
                   </Stack>
                 </Stack>

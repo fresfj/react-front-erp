@@ -307,6 +307,7 @@ export function SaleListView() {
 
   const handleAskCancel = useCallback(
     (sale: Sale) => {
+      if (sale.channel === 'table') return;
       setCancelTarget(sale);
       confirm.onTrue();
     },
@@ -314,7 +315,7 @@ export function SaleListView() {
   );
 
   const handleConfirmCancel = useCallback(async () => {
-    if (!enterpriseId || !cancelTarget || !canCancel) return;
+    if (!enterpriseId || !cancelTarget || !canCancel || cancelTarget.channel === 'table') return;
 
     try {
       await cancelSale(enterpriseId, cancelTarget);
@@ -333,7 +334,8 @@ export function SaleListView() {
 
     try {
       const targets = tableData.filter(
-        (s) => table.selected.includes(s.id) && s.status === 'completed'
+        (s) =>
+          table.selected.includes(s.id) && s.status === 'completed' && s.channel !== 'table'
       );
       if (targets.length > 0) {
         await Promise.all(targets.map((s) => cancelSale(enterpriseId, s)));
@@ -543,7 +545,7 @@ export function SaleListView() {
                               row={row}
                               selected={table.selected.includes(row.id)}
                               onSelectRow={() => table.onSelectRow(row.id)}
-                              canCancel={canCancel}
+                              canCancel={canCancel && row.channel !== 'table'}
                               onCancel={() => handleAskCancel(row)}
                               visibleColumns={visibleColumns}
                             />

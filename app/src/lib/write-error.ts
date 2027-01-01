@@ -60,11 +60,17 @@ function isPermissionDenied(error: unknown): boolean {
   );
 }
 
+export function isAbortedWriteError(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === 'aborted' || code.endsWith('/aborted');
+}
+
 export type WriteErrorKeys = {
   noNetwork: LocaleKey;
   generic: LocaleKey;
   cashClosed?: LocaleKey;
   noStock?: LocaleKey;
+  aborted?: LocaleKey;
 };
 
 /**
@@ -76,5 +82,6 @@ export function mapWriteError(error: unknown, t: Translate, keys: WriteErrorKeys
   if (keys.cashClosed && isCashClosedError(error)) return t(keys.cashClosed);
   if (keys.noStock && isNoStockError(error)) return t(keys.noStock);
   if (isPermissionDenied(error)) return t('error.permissionDenied');
+  if (keys.aborted && isAbortedWriteError(error)) return t(keys.aborted);
   return t(keys.generic);
 }

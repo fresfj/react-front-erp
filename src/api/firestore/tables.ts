@@ -1,5 +1,6 @@
 import type { Unsubscribe } from 'firebase/firestore';
 
+import { httpsCallable } from 'firebase/functions';
 import {
   type DiningTable,
   type TableSession,
@@ -20,10 +21,8 @@ import {
   deleteField,
 } from 'firebase/firestore';
 
-import { FIRESTORE } from 'src/lib/firebase';
+import { FIRESTORE, FUNCTIONS } from 'src/lib/firebase';
 
-import { getEnterprise } from './platform';
-import { enqueueNfceAfterSale } from './nfce';
 import { omitUndefined } from './omit-undefined';
 import { enterpriseDoc, enterpriseCollection } from './paths';
 
@@ -149,6 +148,17 @@ function mapTableSession(id: string, data: Record<string, unknown>): TableSessio
     serviceFeeAmount:
       typeof data.serviceFeeAmount === 'number' ? data.serviceFeeAmount : undefined,
     total: Number(data.total ?? 0),
+    amountPaid: typeof data.amountPaid === 'number' ? data.amountPaid : undefined,
+    remainingSubtotal:
+      typeof data.remainingSubtotal === 'number' ? data.remainingSubtotal : undefined,
+    allocatedSubtotal:
+      typeof data.allocatedSubtotal === 'number' ? data.allocatedSubtotal : undefined,
+    paidItemKeys: Array.isArray(data.paidItemKeys) ? data.paidItemKeys.map(String) : undefined,
+    saleIds: Array.isArray(data.saleIds) ? data.saleIds.map(String) : undefined,
+    peopleSplitCount:
+      typeof data.peopleSplitCount === 'number' ? data.peopleSplitCount : undefined,
+    peopleSharesPaid:
+      typeof data.peopleSharesPaid === 'number' ? data.peopleSharesPaid : undefined,
     saleId: optStr(data.saleId),
     cashSessionId: optStr(data.cashSessionId),
     openedAt: String(data.openedAt ?? ''),
@@ -165,10 +175,33 @@ function generateTableOrderCode(tableNumber: string): string {
   return `MS-${cleanNum}-${suffix}`;
 }
 
-function generateSaleCode(): string {
-  const ymd = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `VD-${ymd}-${suffix}`;
+export type SettleTableSessionPaymentInput = {
+  sessionId: string;
+  splitMode: 'full' | 'items' | 'people' | 'custom';
+  paymentMethod: OnlinePayOnDeliveryMethod;
+  includeServiceFee: boolean;
+  itemKeys?: string[];
+  peopleCount?: number;
+  customAmount?: number;
+};
+
+export async function settleTableSessionPayment(
+  enterpriseId: string,
+  input: SettleTableSessionPaymentInput
+): Promise<{
+  saleId: string;
+  remainingSubtotal: number;
+  remainingAmount: number;
+  sessionClosed: boolean;
+}> {
+  const fn = httpsCallable(FUNCTIONS, 'settleTableSessionPayment');
+  const result = await fn({ enterpriseId, ...input });
+  return result.data as {
+    saleId: string;
+    remainingSubtotal: number;
+    remainingAmount: number;
+    sessionClosed: boolean;
+  };
 }
 
 // ----------------------------------------------------------------------
@@ -272,22 +305,6 @@ export async function dismissTablePendingAlert(
   });
 }
 
-function resolveProductUnitCost(productId: string, productsById: Map<string, Product>): number {
-  const prod = productsById.get(productId);
-  if (!prod) return 0;
-  if (typeof prod.costPrice === 'number' && prod.costPrice > 0) {
-    return roundMoney(prod.costPrice);
-  }
-  if (prod.isCombo && Array.isArray(prod.comboItems) && prod.comboItems.length > 0) {
-    const sum = prod.comboItems.reduce((acc, ci) => {
-      const comp = productsById.get(ci.productId);
-      return acc + Number(comp?.costPrice || 0) * Number(ci.qty || 1);
-    }, 0);
-    return roundMoney(sum);
-  }
-  return 0;
-}
-
 // ----------------------------------------------------------------------
 // Waiter Operations: Open Individual Comanda, Submit Order & Close Comanda
 // ----------------------------------------------------------------------
@@ -332,6 +349,8 @@ export async function openNewTableSession(
       orderIds: [],
       subtotal: 0,
       total: 0,
+      amountPaid: 0,
+      remainingSubtotal: 0,
       openedAt: ts,
       updatedAt: ts,
     })
@@ -418,6 +437,11 @@ export async function submitWaiterTableOrder(
         orderIds: [...activeSession.orderIds, orderRef.id],
         subtotal: nextSubtotal,
         total: nextSubtotal,
+        remainingSubtotal: roundMoney(
+          (typeof activeSession.remainingSubtotal === 'number'
+            ? activeSession.remainingSubtotal
+            : activeSession.subtotal) + orderSubtotal
+        ),
         waiterUid: activeSession.waiterUid || waiterUid,
         waiterName: activeSession.waiterName || waiterName,
         customerName: linkedCustomerName || undefined,
@@ -443,6 +467,8 @@ export async function submitWaiterTableOrder(
         orderIds: [orderRef.id],
         subtotal: orderSubtotal,
         total: orderSubtotal,
+        amountPaid: 0,
+        remainingSubtotal: orderSubtotal,
         openedAt: ts,
         updatedAt: ts,
       })
@@ -514,169 +540,15 @@ export async function closeTableSession(
     closedByName: string;
   }
 ): Promise<{ saleId: string }> {
-  const {
-    table,
-    session,
-    remainingOpenSessions = [],
-    sessionOrders,
-    products = [],
+  const { session, paymentMethod, includeServiceFee } = params;
+
+  const settled = await settleTableSessionPayment(enterpriseId, {
+    sessionId: session.id,
+    splitMode: 'full',
     paymentMethod,
     includeServiceFee,
-    closedByUid,
-    closedByEmail,
-    closedByName,
-  } = params;
-
-  // Check open cash session
-  const cashSnap = await getDocs(enterpriseCollection(enterpriseId, 'cashSessions'));
-  const openCash = cashSnap.docs
-    .map((d) => {
-      const data = d.data() as Record<string, unknown>;
-      return {
-        id: d.id,
-        status: String(data.status || ''),
-        openedAt: String(data.openedAt || ''),
-      };
-    })
-    .filter((s) => s.status === 'open')
-    .sort((a, b) => b.openedAt.localeCompare(a.openedAt))[0];
-
-  if (!openCash) {
-    throw new Error('Abra o caixa antes de encerrar a comanda.');
-  }
-
-  const ts = nowIso();
-  const allItems = sessionOrders.flatMap((o) => o.items);
-  const productsById = new Map<string, Product>();
-  products.forEach((p) => productsById.set(p.id, p));
-
-  const persistedItems = allItems.map((item) => {
-    const unitCost = resolveProductUnitCost(item.productId, productsById);
-    return {
-      productId: item.productId,
-      productName: item.productName,
-      productSku: item.productSku,
-      unit: item.unit,
-      qty: item.qty,
-      unitPrice: item.unitPrice,
-      unitCost,
-      lineTotal: item.lineTotal,
-    };
   });
-
-  const subtotal = roundMoney(
-    sessionOrders.length > 0
-      ? sessionOrders.reduce((acc, o) => acc + Number(o.total || 0), 0)
-      : session.subtotal
-  );
-  const serviceFeePercent = includeServiceFee ? 10 : 0;
-  const serviceFeeAmount = includeServiceFee ? roundMoney(subtotal * 0.1) : 0;
-  const total = roundMoney(subtotal + serviceFeeAmount);
-  const totalCost = roundMoney(
-    persistedItems.reduce((acc, item) => acc + item.unitCost * Number(item.qty || 0), 0)
-  );
-  const grossProfit = roundMoney(total - totalCost);
-
-  const wb = writeBatch(FIRESTORE);
-  const saleRef = doc(enterpriseCollection(enterpriseId, 'sales'));
-
-  wb.set(
-    saleRef,
-    omitUndefined({
-      code: generateSaleCode(),
-      customerName: session.customerName
-        ? `Mesa ${table.number} · ${session.customerName}`
-        : `Mesa ${table.number}`,
-      customerPhone: session.customerPhone || '',
-      sellerUid: closedByUid,
-      sellerEmail: closedByEmail || undefined,
-      items: persistedItems,
-      subtotal,
-      discountAmount: 0,
-      discountPercent: 0,
-      deliveryFee: serviceFeeAmount,
-      total,
-      totalCost,
-      grossProfit,
-      payments: [{ method: paymentMethod, amount: total }],
-      paidAmount: total,
-      changeAmount: 0,
-      deliveryType: 'pickup',
-      notes: includeServiceFee
-        ? `Mesa ${table.number}${session.customerName ? ` (${session.customerName})` : ''} · Garçom: ${closedByName} · Taxa de serviço 10% (${serviceFeeAmount.toFixed(2)})`
-        : `Mesa ${table.number}${session.customerName ? ` (${session.customerName})` : ''} · Garçom: ${closedByName}`,
-      channel: 'table',
-      tableId: table.id,
-      tableNumber: table.number,
-      tableSessionId: session.id,
-      cashSessionId: openCash.id,
-      status: 'completed',
-      createdAt: ts,
-      updatedAt: ts,
-    })
-  );
-
-  // Mark all session orders as delivered / finished in Kanban
-  sessionOrders.forEach((ord) => {
-    const orderRef = doc(enterpriseCollection(enterpriseId, 'onlineOrders'), ord.id);
-    wb.update(orderRef, {
-      fulfillmentStatus: 'delivered',
-      saleId: saleRef.id,
-      cashSessionId: openCash.id,
-      deliveredAt: ts,
-      updatedAt: ts,
-    });
-  });
-
-  // Close this table session
-  const sessionRef = doc(enterpriseCollection(enterpriseId, 'tableSessions'), session.id);
-  wb.update(sessionRef, {
-    status: 'closed',
-    subtotal,
-    serviceFeePercent,
-    serviceFeeAmount,
-    total,
-    saleId: saleRef.id,
-    cashSessionId: openCash.id,
-    closedAt: ts,
-    updatedAt: ts,
-  });
-
-  // Keep table occupied if other individual comandas are still open; otherwise free table
-  const tableRef = doc(enterpriseCollection(enterpriseId, 'tables'), table.id);
-  const nextRemaining = remainingOpenSessions.find((s) => s.id !== session.id);
-  if (nextRemaining) {
-    wb.update(tableRef, {
-      status: 'occupied',
-      activeSessionId: nextRemaining.id,
-      customerName: nextRemaining.customerName || '',
-      customerPhone: nextRemaining.customerPhone || '',
-      waiterUid: nextRemaining.waiterUid || '',
-      waiterName: nextRemaining.waiterName || '',
-      updatedAt: ts,
-    });
-  } else {
-    wb.update(tableRef, {
-      status: 'available',
-      activeSessionId: '',
-      waiterUid: '',
-      waiterName: '',
-      customerName: '',
-      customerPhone: '',
-      updatedAt: ts,
-    });
-  }
-
-  await wb.commit();
-
-  try {
-    const ent = await getEnterprise(enterpriseId);
-    await enqueueNfceAfterSale(enterpriseId, saleRef.id, ent?.nfceEnabled);
-  } catch {
-    // Sale already persisted; NFC-e can retry later
-  }
-
-  return { saleId: saleRef.id };
+  return { saleId: settled.saleId };
 }
 
 /**

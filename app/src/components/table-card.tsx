@@ -1,7 +1,7 @@
 /**
- * Dining table card: equal height, quiet free and occupied cards, alert
- * emphasis on pending call, table total highlighted so the waiter sees the
- * open amount at a glance.
+ * Dining table card: equal height, status colors for free, occupied, and
+ * pending call, with readable totals so the waiter sees the open amount
+ * at a glance.
  */
 
 import type { DiningTable } from '@erp/core';
@@ -89,18 +89,35 @@ function TableAlertBell({ color }: { color: string }) {
 
 export function TableCard({ table, openSessionsCount, tableTotal, onPress }: Props) {
   const { t } = useI18n();
-  const { color, tokens, recipes } = useTheme();
+  const { color, tokens, scheme } = useTheme();
   const visual = resolveTableCardVisual({
     pendingAlertId: table.pendingAlert?.id,
     status: table.status,
     openSessionsCount,
     tableTotal,
   });
-  const { hasAlert } = visual;
-  const quietBorder = hexAlpha(color.grey['500'], recipes.input.borderAlpha);
-  const iconColor = visual.iconKind === 'alert' ? color.error.main : color.text.secondary;
-  const iconBoxBg = visual.iconKind === 'alert' ? color.error.lighter : color.background.neutral;
+  const { hasAlert, isOccupied } = visual;
+  const occupiedFill = scheme === 'dark' ? hexAlpha(color.warning.main, 0.16) : color.warning.lighter;
+  const borderColor =
+    visual.borderKind === 'alert'
+      ? color.error.light
+      : visual.borderKind === 'occupied'
+        ? color.warning.light
+        : color.success.light;
+  const iconColor =
+    visual.iconKind === 'alert'
+      ? color.error.main
+      : visual.iconKind === 'occupied'
+        ? color.warning.main
+        : color.success.main;
+  const iconBoxBg =
+    visual.iconKind === 'alert'
+      ? color.error.lighter
+      : visual.iconKind === 'occupied'
+        ? occupiedFill
+        : color.success.lighter;
   const totalColor = visual.totalKind === 'amount' ? color.text.primary : color.text.secondary;
+  const totalBoxBg = isOccupied ? occupiedFill : color.background.neutral;
 
   return (
     <TouchableOpacity activeOpacity={0.75} onPress={onPress} style={styles.wrapper}>
@@ -108,7 +125,7 @@ export function TableCard({ table, openSessionsCount, tableTotal, onPress }: Pro
         style={[
           styles.card,
           {
-            borderColor: visual.borderKind === 'alert' ? color.error.light : quietBorder,
+            borderColor,
             borderWidth: 1.5,
             flex: 1,
           },
@@ -145,7 +162,7 @@ export function TableCard({ table, openSessionsCount, tableTotal, onPress }: Pro
           style={[
             styles.totalBox,
             {
-              backgroundColor: color.background.neutral,
+              backgroundColor: totalBoxBg,
                 borderRadius: tokens.radius.md,
                 borderWidth: hasAlert ? 1 : 0,
                 borderColor: hasAlert ? color.error.light : 'transparent',

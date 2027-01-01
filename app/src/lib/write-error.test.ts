@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LocaleKey } from '@/i18n';
 
-import { isOfflineWriteError, mapWriteError } from './write-error';
+import { isAbortedWriteError, isOfflineWriteError, mapWriteError } from './write-error';
 
 const t = (key: LocaleKey) => key;
 
@@ -56,5 +56,16 @@ describe('mapWriteError', () => {
         generic: 'tables.error.deliver',
       })
     ).toBe('error.permissionDenied');
+  });
+
+  it('maps functions/aborted to the aborted key', () => {
+    expect(isAbortedWriteError({ code: 'functions/aborted' })).toBe(true);
+    expect(
+      mapWriteError({ code: 'functions/aborted' }, t, {
+        noNetwork: 'tables.error.noNetwork',
+        generic: 'tables.error.settle',
+        aborted: 'tables.error.aborted',
+      })
+    ).toBe('tables.error.aborted');
   });
 });
