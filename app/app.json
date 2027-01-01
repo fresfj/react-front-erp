@@ -38,6 +38,7 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "./plugins/withFirebaseNotificationManifestFix",
       "expo-router",
       [
         "expo-splash-screen",
