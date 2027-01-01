@@ -183,7 +183,7 @@ export default function AlertsScreen() {
                 <Icon color={color.error.main} name="alerts" size={24} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text variant="subtitle1" numberOfLines={1} style={{ color: color.error.main }}>
+                <Text variant="subtitle1" numberOfLines={2} style={{ color: color.error.main }}>
                   {copy.title}
                 </Text>
                 <Text
@@ -205,7 +205,7 @@ export default function AlertsScreen() {
                   ) : null}
                 </View>
               </View>
-              <View style={{ marginLeft: 12 }}>
+              <View style={{ justifyContent: 'center', marginLeft: 12, minWidth: tokens.spacing.unit * 12 }}>
                 <Button
                   label={t('tables.attend')}
                   onPress={() => {

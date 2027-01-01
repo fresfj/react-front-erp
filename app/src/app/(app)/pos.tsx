@@ -37,6 +37,7 @@ import { Button, Icon, Text, TextField } from '@/components/ui';
 import { useCashClosed } from '@/hooks/use-cash-closed';
 import { useHideOnScroll } from '@/hooks/use-hide-on-scroll';
 import { useI18n } from '@/i18n';
+import { hexAlpha } from '@/lib/color-alpha';
 import { findProductByBarcode } from '@/lib/barcode-lookup';
 import { getEffectiveProductPrice } from '@/lib/product-price';
 import { loadReadCache } from '@/lib/read-cache';
@@ -73,7 +74,7 @@ export default function PosScreen() {
   const router = useRouter();
   const { canPos, loading, enterpriseId, user } = useWaiterSession();
   const { t } = useI18n();
-  const { color, tokens } = useTheme();
+  const { color, tokens, recipes } = useTheme();
 
   // ── All useState declarations ─────────────────────────────────────────
   const [products, setProducts] = useState<WaiterProduct[]>([]);
@@ -93,7 +94,7 @@ export default function PosScreen() {
   const { forceVisible, onScrollY, visible } = useHideOnScroll('top', keyboardOpen);
   const tabPad = tokens.spacing.unit * 7 + insets.bottom;
 
-  const styles = useMemo(() => createStyles(color, tokens), [color, tokens]);
+  const styles = useMemo(() => createStyles(color, tokens, recipes), [color, tokens, recipes]);
 
   // ── All useEffect declarations ────────────────────────────────────────
   useEffect(() => {
@@ -423,7 +424,7 @@ export default function PosScreen() {
                       style={styles.qtyBtn}
                       onPress={() => setItemQty(item.product.id, item.qty - 1)}
                     >
-                      <Icon color={color.text.secondary} name="minus" size={18} />
+                      <Icon color={color.text.primary} name="minus" size={18} />
                     </TouchableOpacity>
                     <Text variant="subtitle2" style={styles.qtyText}>
                       {item.qty}
@@ -432,7 +433,7 @@ export default function PosScreen() {
                       style={styles.qtyBtn}
                       onPress={() => setItemQty(item.product.id, item.qty + 1)}
                     >
-                      <Icon color={color.text.secondary} name="plus" size={18} />
+                      <Icon color={color.text.primary} name="plus" size={18} />
                     </TouchableOpacity>
                   </View>
                   <Text variant="body2" style={styles.cartLineTotal}>
@@ -522,8 +523,9 @@ export default function PosScreen() {
 
 type ThemeColor = ReturnType<typeof useTheme>['color'];
 type ThemeTokens = ReturnType<typeof useTheme>['tokens'];
+type ThemeRecipes = ReturnType<typeof useTheme>['recipes'];
 
-function createStyles(color: ThemeColor, tokens: ThemeTokens) {
+function createStyles(color: ThemeColor, tokens: ThemeTokens, recipes: ThemeRecipes) {
   return StyleSheet.create({
     bottomArea: {
       backgroundColor: color.background.paper,
@@ -639,8 +641,10 @@ function createStyles(color: ThemeColor, tokens: ThemeTokens) {
     },
     qtyBtn: {
       alignItems: 'center',
-      backgroundColor: color.background.neutral,
+      backgroundColor: color.background.paper,
+      borderColor: hexAlpha(color.grey['500'], recipes.input.borderAlpha),
       borderRadius: tokens.radius.md,
+      borderWidth: 1,
       height: tokens.touch.min,
       justifyContent: 'center',
       minHeight: tokens.touch.min,
